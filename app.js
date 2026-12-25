@@ -403,7 +403,7 @@
     var tags = [], hi = hoursAt(s, new Date()), score = scoreLine(s);
     if (d != null) tags.push(h('span', null, [h('b', { text: (s.p === 'approx' ? '約 ' : '') + fmtDist(d) })]));
     else tags.push(h('span', { text: s.p === 'multi' ? '有多家分店' : '位置待查' }));
-    if (s.note) tags.push(h('span', { class: 'warn', text: '可能已停業' }));
+    if (s.note) tags.push(h('span', { class: 'warn', text: /重新開張/.test(s.note) ? '暫停營業' : '可能已停業' }));
     else if (hi) tags.push(h('span', { class: hi.open ? 'open' : '', text: hi.open ? '營業到 ' + hi.close : hi.opens ? hi.opens + ' 開' : s.h[(new Date().getDay() + 6) % 7].length ? '今天已打烊' : '今天公休' }));
     if (isLow(s)) tags.push(h('span', { class: 'warn', text: '低分比高分多' }));
     if (s.m.length) tags.push(h('span', { text: platforms(s, state.city).join('、') }));
