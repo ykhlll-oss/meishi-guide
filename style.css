@@ -177,3 +177,4 @@ body.sheet-big .mapctl, body.sheet-big .maplibregl-ctrl-top-right, body.sheet-bi
 .modalbox .acts { align-items: center; }
 .modalbox .acts .ghost { padding: 7px 14px; }
 button.primary { cursor: pointer; }
+.badge.minebad { background: none; border: 1px solid var(--accent); color: var(--accent); font-weight: 600; }

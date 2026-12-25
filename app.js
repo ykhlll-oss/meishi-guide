@@ -180,8 +180,8 @@
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': P.land } },
             { id: 'shop-approx', type: 'circle', source: 'shops', filter: ['==', ['get', 'ap'], 1], paint: { 'circle-radius': rad(5), 'circle-color': P.pin, 'circle-opacity': 0.18 } },
-            { id: 'mine-ring', type: 'circle', source: 'mine', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 14, 6, 17, 8], 'circle-color': P.halo, 'circle-stroke-color': P.mine, 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.6, 14, 3] } },
-            { id: 'mine-name', type: 'symbol', source: 'mine', minzoom: 15, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 8 }, paint: { 'text-color': P.mine, 'text-halo-color': P.halo, 'text-halo-width': 1.6 } },
+            { id: 'mine-ring', type: 'circle', source: 'mine', layout: { 'circle-sort-key': ['get', 'q'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['==', ['get', 'q'], 1], 3.5, 2.5], 14, ['case', ['==', ['get', 'q'], 1], 6, 4.5], 17, ['case', ['==', ['get', 'q'], 1], 8, 6]], 'circle-color': P.halo, 'circle-opacity': ['case', ['==', ['get', 'q'], 1], 1, 0.55], 'circle-stroke-color': P.mine, 'circle-stroke-opacity': ['case', ['==', ['get', 'q'], 1], 1, 0.4], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.6, 14, ['case', ['==', ['get', 'q'], 1], 3, 2]] } },
+            { id: 'mine-name', type: 'symbol', source: 'mine', minzoom: 15, filter: ['==', ['get', 'q'], 1], layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 8 }, paint: { 'text-color': P.mine, 'text-halo-color': P.halo, 'text-halo-width': 1.6 } },
             { id: 'shop-circle', type: 'circle', source: 'shops', layout: { 'circle-sort-key': ['get', 'pos'] }, paint: { 'circle-radius': radius, 'circle-color': P.pin, 'circle-stroke-color': P.pinStroke, 'circle-stroke-width': 1.6, 'circle-opacity': ['case', ['==', ['get', 'ap'], 1], 0.6, 0.95] } },
             { id: 'shop-sel', type: 'circle', source: 'shops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': rad(5), 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': P.shopLabel, 'circle-stroke-width': 2.5 } },
             { id: 'shop-count', type: 'symbol', source: 'shops', minzoom: 12, layout: { 'text-field': ['get', 'lab'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': P.pinInk } },
@@ -292,7 +292,7 @@
   function row(s, d) {
     var pf = platforms(s);
     var badges = [];
-    if (mineMatch[s.id]) badges.push(h('span', { class: 'badge mine', text: '你存過' }));
+    if (mineMatch[s.id]) badges.push(h('span', { class: 'badge ' + (badList(mineMatch[s.id].list) ? 'minebad' : 'mine'), text: badList(mineMatch[s.id].list) ? '你標過難吃' : '你存過' }));
     if (s.loc) badges.push(h('span', { class: 'badge local', text: '自稱在地人 ' + s.loc }));
     pf.forEach(function (p) { badges.push(h('span', { class: 'badge', text: p })); });
     if (s.neg) badges.push(h('span', { class: 'badge neg', text: '負評 ' + s.neg }));
@@ -356,7 +356,7 @@
     v.appendChild(sum);
     var q = encodeURIComponent(s.n + ' ' + state.city.full + (s.d ? ' ' + s.d : ''));
     v.appendChild(h('div', { class: 'acts' }, [h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + q, target: '_blank', rel: 'noopener', text: '在 Google 地圖查這家店' })]));
-    if (mineMatch[s.id]) v.appendChild(h('p', { class: 'note minenote', text: '這家也在你存的清單裡' + (mineMatch[s.id].list ? '（' + mineMatch[s.id].list + '）' : '') + '。' }));
+    if (mineMatch[s.id]) v.appendChild(h('p', { class: 'note minenote', text: badList(mineMatch[s.id].list) ? '你把這家放在「' + mineMatch[s.id].list + '」清單裡' + (mineMatch[s.id].note ? '：' + mineMatch[s.id].note : '') + '。' : '這家也在你存的清單裡' + (mineMatch[s.id].list ? '（' + mineMatch[s.id].list + '）' : '') + '。' }));
     if (s.note) v.appendChild(h('p', { class: 'note alert', text: s.note }));
     if (s.p === 'approx') v.appendChild(h('p', { class: 'note', text: '地圖上是大概位置（' + (s.pn || '附近') + '），報導沒有寫確切地址。' }));
     else if (s.p === 'multi') v.appendChild(h('p', { class: 'note', text: '這家有多家分店，留言沒有指明哪一家，所以沒有標在地圖上。' }));
@@ -443,9 +443,10 @@
       $('mineClose').addEventListener('click', function () { $('mine').hidden = true; $('mineBtn').focus(); });
       $('mine').addEventListener('click', function (e) { if (e.target === $('mine')) $('mine').hidden = true; });
       $('mineFile').addEventListener('change', function () { importMineFiles($('mineFile').files); });
-      $('mineClear').addEventListener('click', function () { mine = { places: [] }; saveMine(); indexMine(); if (state.cat === MINE_CAT) state.cat = '全部'; renderCats(); refreshMine(); renderList(); mineStatus('已清除。'); });
+      $('mineClear').addEventListener('click', function () { mine = { places: [], key: '' }; saveMine(); indexMine(); if (state.cat === MINE_CAT) state.cat = '全部'; renderCats(); refreshMine(); renderList(); mineStatus('已清除。'); });
     }
 
+    if (SITE) bootLinkedMine();
     if (gpsAvailable()) {
       $('gpsBtn').hidden = false; $('gpsBtn').textContent = '用 GPS 定位';
       $('gpsBtn').addEventListener('click', function () { locate(true); });
@@ -468,27 +469,29 @@
     return t.replace(/臺/g, '台').replace(/[\s·・\-－—_()（）「」『』【】\[\]、,，.。!！?？'"“”\/／|｜]/g, '').toLowerCase();
   }
   function loadMine() {
-    try { var j = JSON.parse(localStorage.getItem(MINE_KEY) || 'null'); if (j && Array.isArray(j.places)) mine = { places: j.places.filter(function (p) { return p && typeof p.n === 'string'; }) }; } catch (e) { /* none stored */ }
+    try { var j = JSON.parse(localStorage.getItem(MINE_KEY) || 'null'); if (j && Array.isArray(j.places)) mine = { places: j.places.filter(function (p) { return p && typeof p.n === 'string'; }), key: typeof j.key === 'string' ? j.key : '' }; } catch (e) { /* none stored */ }
     indexMine();
   }
   function saveMine() { try { localStorage.setItem(MINE_KEY, JSON.stringify(mine)); return true; } catch (e) { return false; } }
   // Link saved places to shops in the guide: same name and close by, or exactly the same name when the saved place has no position.
   function indexMine() {
     mineMatch = {};
-    minePts = mine.places.map(function (p, i) { return { i: i, n: p.n, x: isFinite(p.x) ? +p.x : null, y: isFinite(p.y) ? +p.y : null, list: p.list || '', note: p.note || '', u: p.u || '', shop: null }; });
+    minePts = mine.places.map(function (p, i) { return { i: i, n: p.n, x: isFinite(p.x) ? +p.x : null, y: isFinite(p.y) ? +p.y : null, list: p.list || '', note: p.note || '', u: p.u || '', q: p.q ? 1 : 0, shop: null }; });
     if (!state.data) return;
+    state.data.cities.forEach(function (c) { c.shops.forEach(function (s) { if (s.k == null) s.k = normName(s.n); }); });
     minePts.forEach(function (p) {
       var k = normName(p.n); if (k.length < 2) return;
       state.data.cities.forEach(function (c) {
         c.shops.forEach(function (s) {
           if (p.shop) return;
-          var sk = normName(s.n);
+          var sk = s.k;
           var hit = sk === k || (sk.length >= 2 && k.indexOf(sk) >= 0) || (k.length >= 3 && sk.indexOf(k) >= 0);
           if (!hit) return;
-          var both = p.x != null && s.x != null;
-          if (both ? dist([p.x, p.y], [s.x, s.y]) < 150 : sk === k) {
+          var both = p.x != null && s.x != null, dd = both ? dist([p.x, p.y], [s.x, s.y]) : null;
+          // close by with a matching name, or (when the saved position is only an estimate) exactly the same name in the same area
+          if (both ? (dd < 150 || (!p.q && sk === k && k.length >= 3 && dd < 15000)) : sk === k) {
             p.shop = { city: c.key, id: s.id }; mineMatch[s.id] = p;
-            if (p.x == null && s.x != null) { p.x = s.x; p.y = s.y; }
+            if (s.x != null && (p.x == null || !p.q)) { p.x = s.x; p.y = s.y; p.q = 1; }
           }
         });
       });
@@ -496,7 +499,7 @@
   }
   function mineFeatures() {
     return { type: 'FeatureCollection', features: minePts.filter(function (p) { return p.x != null && !(p.shop && state.city && shopOnMap(p.shop.id)); }).map(function (p) {
-      return { type: 'Feature', geometry: { type: 'Point', coordinates: [p.x, p.y] }, properties: { i: p.i, n: p.n } };
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [p.x, p.y] }, properties: { i: p.i, n: p.n, q: p.q } };
     }) };
   }
   // A saved place that already shows as a red pin in the current view is not drawn twice.
@@ -516,31 +519,58 @@
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     return rows;
   }
+  // A Google Maps place link carries the place's map cell (an S2 cell id) in "!1s0x<hex>:0x<hex>"; its centre is the place's position.
+  function s2ToLngLat(hex) {
+    if (typeof BigInt !== 'function' || !/^[0-9a-f]{1,16}$/i.test(hex)) return null;
+    var id = BigInt('0x' + hex), face = Number(id >> 61n);
+    if (face > 5 || id === 0n) return null;
+    var IJ = [[0, 1, 3, 2], [0, 2, 3, 1], [3, 2, 0, 1], [3, 1, 0, 2]], OR = [1, 0, 0, 3];
+    var o = face & 1, i = 0, j = 0, k, pos, ij;
+    for (k = 1; k <= 30; k++) {
+      pos = Number((id >> BigInt(61 - 2 * k)) & 3n); ij = IJ[o][pos];
+      i = i * 2 + (ij >> 1); j = j * 2 + (ij & 1); o ^= OR[pos];
+    }
+    function uv(n) { var t = (n + 0.5) / 1073741824; return t >= 0.5 ? (4 * t * t - 1) / 3 : (1 - 4 * (1 - t) * (1 - t)) / 3; }
+    var u = uv(i), v = uv(j), p = [[1, u, v], [-u, 1, v], [-u, -v, 1], [-1, -v, -u], [v, -1, -u], [v, u, -1]][face];
+    var d = 180 / Math.PI;
+    return [Math.atan2(p[1], p[0]) * d, Math.atan2(p[2], Math.sqrt(p[0] * p[0] + p[1] * p[1])) * d];
+  }
   function coordsFromUrl(u) {
     var m = /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/.exec(u) || /[@=\/](-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/.exec(u);
-    return m ? [parseFloat(m[2]), parseFloat(m[1])] : null;
+    if (m) return [parseFloat(m[2]), parseFloat(m[1]), 1];
+    // The cell in a place link is where the place was first registered; for a good share of places that is kilometres off, so it only counts as an estimate.
+    var f = /!1s0x([0-9a-f]+):0x[0-9a-f]+/i.exec(u), c = f ? s2ToLngLat(f[1]) : null;
+    return c ? [c[0], c[1], 0] : null;
   }
+  // Lists the person named as places to avoid.
+  function badList(name) { return /難吃|地雷|不好吃|雷店/.test(name || ''); }
   function okLL(x, y) { return isFinite(x) && isFinite(y) && Math.abs(x) <= 180 && Math.abs(y) <= 90 && !(x === 0 && y === 0); }
   function safeUrl(u) { return typeof u === 'string' && /^https:\/\//.test(u) ? u.slice(0, 600) : ''; }
   // Accepts: a list file prepared for this guide, a Google "Saved Places.json" (GeoJSON), or a Google "Saved" list CSV.
   function parseMineFile(name, text) {
     var out = [], base = String(name || '').replace(/\.[^.]+$/, '');
-    function add(n, x, y, list, note, u) {
+    function add(n, x, y, list, note, u, q) {
       n = String(n == null ? '' : n).trim(); if (!n) return;
       var p = { n: n.slice(0, 80), list: String(list || '').slice(0, 40), note: String(note || '').trim().slice(0, 200), u: safeUrl(u) };
-      if (okLL(x, y)) { p.x = Math.round(x * 1e6) / 1e6; p.y = Math.round(y * 1e6) / 1e6; }
+      if (okLL(x, y)) { p.x = Math.round(x * 1e6) / 1e6; p.y = Math.round(y * 1e6) / 1e6; p.q = q ? 1 : 0; }
       out.push(p);
     }
     var t = text.replace(/^\ufeff/, '').trim();
     if (t[0] === '{' || t[0] === '[') {
       var j = JSON.parse(t);
-      if (j && Array.isArray(j.places)) j.places.forEach(function (p) { if (p) add(p.n, +p.x, +p.y, p.list, p.note, p.u); });
+      if (j && Array.isArray(j.places) && Array.isArray(j.lists)) j.places.forEach(function (a) {
+        // compact form: [name, lng, lat, list index, confirmed, note, place id]
+        if (!Array.isArray(a)) return;
+        var id = typeof a[6] === 'string' && /^[0-9a-f]+:[0-9a-f]+$/i.test(a[6]) ? a[6].split(':') : null;
+        add(a[0], a[1] == null ? NaN : +a[1], a[2] == null ? NaN : +a[2], j.lists[a[3]], a[5], id ? 'https://www.google.com/maps/place/' + encodeURIComponent(String(a[0])) + '/data=!4m2!3m1!1s0x' + id[0] + ':0x' + id[1] : '', a[4]);
+      });
+      else if (j && Array.isArray(j.places)) j.places.forEach(function (p) { if (p) add(p.n, p.x == null ? NaN : +p.x, p.y == null ? NaN : +p.y, p.list, p.note, p.u, p.q); });
       else if (j && Array.isArray(j.features)) j.features.forEach(function (f) {
         var pr = (f && f.properties) || {}, loc = pr.location || pr.Location || {}, g = f && f.geometry, c = g && g.coordinates;
         var x = c ? +c[0] : NaN, y = c ? +c[1] : NaN, url = pr.google_maps_url || pr['Google Maps URL'] || '';
         if (!okLL(x, y)) { var geo = loc['Geo Coordinates']; if (geo) { x = +geo.Longitude; y = +geo.Latitude; } }
         if (!okLL(x, y)) { var cu = coordsFromUrl(url); if (cu) { x = cu[0]; y = cu[1]; } }
-        add(loc.name || loc['Business Name'] || pr.Title || pr.name || loc.address, x, y, pr.list || base, pr.Comment || pr.note, url);
+        add(loc.name || loc['Business Name'] || pr.Title || pr.name || loc.address, x, y, pr.list || base, pr.Comment || pr.note, url, 1);
       });
       else throw new Error('看不懂這個 JSON 檔的格式');
       return out;
@@ -561,13 +591,13 @@
       var u = col.u >= 0 ? (r[col.u] || '') : '', cu = coordsFromUrl(u);
       var title = r[col.t] || '';
       if (!title && u) { var m = /\/maps\/place\/([^\/]+)/.exec(u); if (m) { try { title = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { title = ''; } } }
-      add(title, cu ? cu[0] : NaN, cu ? cu[1] : NaN, base, [col.n >= 0 ? r[col.n] : '', col.c >= 0 ? r[col.c] : ''].filter(Boolean).join(' '), u);
+      add(title, cu ? cu[0] : NaN, cu ? cu[1] : NaN, base, [col.n >= 0 ? r[col.n] : '', col.c >= 0 ? r[col.c] : ''].filter(Boolean).join(' '), u, cu ? cu[2] : 0);
     });
     return out;
   }
   function mineStatus(msg) {
-    var located = minePts.filter(function (p) { return p.x != null; }).length, both = minePts.filter(function (p) { return p.shop; }).length;
-    $('mineStat').textContent = (msg ? msg + ' ' : '') + (minePts.length ? '目前有 ' + minePts.length + ' 個地點，' + located + ' 個標得出位置，' + both + ' 個同時是在地人點名的店。' : '目前還沒有匯入任何地點。');
+    var sure = minePts.filter(function (p) { return p.x != null && p.q; }).length, est = minePts.filter(function (p) { return p.x != null && !p.q; }).length, both = minePts.filter(function (p) { return p.shop; }).length;
+    $('mineStat').textContent = (msg ? msg + ' ' : '') + (minePts.length ? '目前有 ' + minePts.length + ' 個地點：' + sure + ' 個位置已確認' + (est ? '，' + est + ' 個位置是推算的、可能不準' : '') + '；' + both + ' 個同時是在地人點名的店。' : '目前還沒有匯入任何地點。');
     $('mineClear').hidden = !minePts.length;
   }
   function importMineFiles(files) {
@@ -581,8 +611,8 @@
         fr.readAsText(f);
       });
     })).then(function (results) {
-      var seen = {}; mine.places.forEach(function (p) { seen[normName(p.n) + '|' + (p.list || '')] = 1; });
-      results.forEach(function (r) { if (r) r.places.forEach(function (p) { var k = normName(p.n) + '|' + p.list; if (!seen[k]) { seen[k] = 1; mine.places.push(p); added++; } }); });
+      var at = {}; mine.places.forEach(function (p, i) { at[normName(p.n) + '|' + (p.list || '')] = i; });
+      results.forEach(function (r) { if (r) r.places.forEach(function (p) { var k = normName(p.n) + '|' + p.list; if (at[k] == null) { at[k] = mine.places.length; mine.places.push(p); added++; } else mine.places[at[k]] = p; }); });
       var kept = saveMine(); indexMine(); renderCats(); refreshMine(); renderList();
       mineStatus('新增 ' + added + ' 個地點。' + (bad.length ? '讀不了：' + bad.join('、') + '。' : '') + (kept ? '' : '這個瀏覽器不讓網頁存資料，關掉頁面後要重新匯入。'));
       $('mineFile').value = '';
@@ -590,22 +620,28 @@
   }
   function mineRow(p, d) {
     var badges = [];
-    if (p.list) badges.push(h('span', { class: 'badge', text: p.list }));
+    if (p.list) badges.push(h('span', { class: 'badge' + (badList(p.list) ? ' minebad' : ''), text: p.list }));
     if (p.shop) badges.push(h('span', { class: 'badge local', text: '在地人也點名' }));
     return h('li', null, [h('button', { class: 'row', type: 'button', on: { click: function () { openMinePlace(p, true); } } }, [
       h('span', { class: 'rec mine' }, [h('b', { text: '存' })]),
       h('span', null, [h('h3', { text: p.n }), p.note ? h('p', { text: p.note }) : null, h('div', { class: 'badges' }, badges)]),
-      h('div', { class: 'dist' }, d != null ? [fmtDist(d), h('small', { text: walk(d) })] : [h('small', { text: '位置待查' })])
+      h('div', { class: 'dist' }, d != null ? [(p.q ? '' : '約 ') + fmtDist(d), h('small', { text: p.q ? walk(d) : '位置未確認' })] : [h('small', { text: '位置待查' })])
     ])]);
   }
   function renderMineList() {
-    var on = minePts.filter(function (p) { return p.x != null; }).map(function (p) { return { p: p, d: dist(state.anchor, [p.x, p.y]) }; }).sort(function (a, b) { return a.d - b.d; });
+    function byDist(q) { return minePts.filter(function (p) { return p.x != null && p.q === q; }).map(function (p) { return { p: p, d: dist(state.anchor, [p.x, p.y]) }; }).sort(function (a, b) { return a.d - b.d; }); }
+    var on = byDist(1), est = byDist(0);
     var off = minePts.filter(function (p) { return p.x == null; });
     var list = $('list'); list.textContent = '';
-    on.forEach(function (o) { list.appendChild(mineRow(o.p, o.d)); });
+    on.slice(0, 120).forEach(function (o) { list.appendChild(mineRow(o.p, o.d)); });
+    if (on.length > 120) list.appendChild(h('li', { class: 'sep', text: '只列出離你最近的 120 個，其餘 ' + (on.length - 120) + ' 個請在地圖上看，或移動位置後再看' }));
+    if (est.length) {
+      list.appendChild(h('li', { class: 'sep', text: '以下 ' + est.length + ' 個的位置是推算的，可能差到幾公里（地圖上是淡色小圈），請點進去用 Google 地圖確認' }));
+      est.slice(0, 60).forEach(function (o) { list.appendChild(mineRow(o.p, o.d)); });
+    }
     if (off.length) {
       list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 個地點的檔案裡沒有座標，還標不出位置' }));
-      off.forEach(function (p) { list.appendChild(mineRow(p, null)); });
+      off.slice(0, 60).forEach(function (p) { list.appendChild(mineRow(p, null)); });
     }
     if (!minePts.length) list.appendChild(h('li', { class: 'empty', text: '還沒有匯入地點' }));
     var near = on.filter(function (o) { return o.d <= 2000; }).length;
@@ -620,9 +656,10 @@
     v.appendChild(h('button', { class: 'back', type: 'button', text: '‹ 回到清單', on: { click: showList } }));
     v.appendChild(h('div', { class: 'dhead' }, [
       h('div', null, [h('h2', { text: p.n }), h('p', { text: '你存的地點' + (p.list ? '・' + p.list : '') })]),
-      d != null ? h('div', { class: 'dist' }, [fmtDist(d), h('small', { text: '離「我」' })]) : null
+      d != null ? h('div', { class: 'dist' }, [(p.q ? '' : '約 ') + fmtDist(d), h('small', { text: p.q ? '離「我」' : '位置未確認' })]) : null
     ]));
     if (p.note) v.appendChild(h('p', { class: 'sum', text: p.note }));
+    if (p.x != null && !p.q) v.appendChild(h('p', { class: 'note alert', text: 'Google 的匯出檔沒有座標，這個位置是從連結推算的，可能差到幾公里。請按下面的按鈕用 Google 地圖看正確位置。' }));
     var acts = [h('a', { href: p.u || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.n), target: '_blank', rel: 'noopener', text: '在 Google 地圖開啟' })];
     if (p.shop) acts.push(h('button', { class: 'primary', type: 'button', text: '看在地人怎麼說', on: { click: function () {
       if (p.shop.city !== state.city.key) setCity(p.shop.city, true);
@@ -632,7 +669,39 @@
     if (p.x == null) v.appendChild(h('p', { class: 'note', text: '匯入的檔案裡沒有這個地點的座標，所以沒有標在地圖上。' }));
     $('listView').hidden = true; v.hidden = false; v.scrollTop = 0;
     if (state.sheet === 'small') setSheet('mid');
-    if (fly && map && p.x != null) map.easeTo({ center: [p.x, p.y], zoom: Math.max(map.getZoom(), 15.5), duration: 500 });
+    if (fly && map && p.x != null && p.q) map.easeTo({ center: [p.x, p.y], zoom: Math.max(map.getZoom(), 15.5), duration: 500 });
+  }
+
+  // ---------- private link ----------
+  // The person's own list can sit on the site as an encrypted file. The key is in the link they were given (after "#mine="),
+  // which browsers never send to the server; the list is decrypted here and kept in this browser.
+  function b64uBytes(t) {
+    t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '=';
+    var bin = atob(t), u = new Uint8Array(bin.length), i;
+    for (i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  function loadLinkedMine(key) {
+    if (!window.crypto || !crypto.subtle || !window.TextDecoder) return Promise.reject(new Error('這個瀏覽器不支援解密'));
+    return fetch('mine.enc', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('找不到清單檔'); return r.arrayBuffer(); }).then(function (buf) {
+      var u = new Uint8Array(buf);
+      return crypto.subtle.importKey('raw', b64uBytes(key), { name: 'AES-GCM' }, false, ['decrypt']).then(function (k) {
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, k, u.slice(12));
+      });
+    }).then(function (plain) {
+      var places = parseMineFile('我的清單.json', new TextDecoder().decode(plain));
+      places.forEach(function (p) { p.s = 1; });
+      mine = { places: mine.places.filter(function (p) { return !p.s; }).concat(places), key: key };
+      saveMine(); indexMine(); renderCats(); refreshMine(); renderList();
+      return places.length;
+    });
+  }
+  function bootLinkedMine() {
+    var m = /[#&]mine=([A-Za-z0-9_\-]{30,})/.exec(location.hash || ''), key = m ? m[1] : mine.key;
+    if (!key) return;
+    var had = minePts.length;
+    loadLinkedMine(key).then(function (n) { if (m && !had) toast('已匯入你的清單，共 ' + n + ' 個地點。點「我存的」可以只看這些。', 7000); })
+      .catch(function (e) { if (m) toast('你的清單沒有匯入成功（' + ((e && e.message) || '解不開') + '）。'); });
   }
 
   // ---------- GPS ----------
