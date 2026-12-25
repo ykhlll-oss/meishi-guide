@@ -14,6 +14,7 @@
   var CATS = ['全部', '飯類', '麵食', '湯與羹', '小吃', '早餐', '火鍋燒肉', '餐廳', '甜點飲料', '夜市'];
   // Comment filters: what the collected comments say about a shop.
   var RATES = [['all', '全部'], ['s4', '4 星以上'], ['has', '有評論'], ['neg', '有低分評論'], ['low', '低分店']];
+  var POST = '網友分享文'; // an ordinary user's own post, as opposed to a news report relaying a thread
   var PAGE = 80, ENOUGH = 5; // fewer comments than ENOUGH give no stars and no verdict
   var LS_KEY = 'meishi-guide-v1';
 
@@ -364,6 +365,10 @@ var rb = $('rates'); rb.textContent = '';
     [['sortDist', 'dist'], ['sortStar', 'star'], ['sortRec', 'rec']].forEach(function (x) { $(x[0]).setAttribute('aria-pressed', state.sort === x[1] ? 'true' : 'false'); });
     $('listFoot').textContent = '星等是依這裡收集到的網友評論計算，不是 Google 的評分；至少 ' + ENOUGH + ' 則評論才會顯示。';
   }
+  function srcCount(list) {
+    var posts = list.filter(function (a) { return a.via === POST; }).length, news = list.length - posts;
+    return [news ? news + ' 篇報導轉述' : '', posts ? posts + ' 篇網友分享文' : ''].filter(Boolean).join('、');
+  }
   function showList() { $('detailView').hidden = true; $('listView').hidden = false; setSel(null); }
 
   // ---------- detail ----------
@@ -385,7 +390,7 @@ var rb = $('rates'); rb.textContent = '';
     if (s.m.length) v.appendChild(h('div', { class: 'sum' }, [
       h('div', { class: 'score big' }, [sv != null ? h('b', { class: 'num', text: sv.toFixed(1) }) : null, sv != null ? starBar(sv) : null, h('span', { class: s.pos ? 'good' : 'bad', text: '高分 ' + s.pos + ' 則' }), h('span', { class: s.neg ? 'low' : 'bad', text: '低分 ' + s.neg + ' 則' })]),
       s.pos + s.neg ? h('div', { class: 'split', role: 'img', 'aria-label': '高分 ' + s.pos + ' 則，低分 ' + s.neg + ' 則' }, [h('i', { class: 'hi', style: 'flex:' + s.pos }), h('i', { class: 'lo', style: 'flex:' + s.neg })]) : null,
-      h('p', { text: (sv == null ? '評論不到 ' + ENOUGH + ' 則，先不給星等。' : isLow(s) ? '低分評論比高分多。' : '') + '討論出自 ' + pf.join('、') + '（' + usedArts.length + ' 篇報導轉述）' + (s.loc ? '，其中 ' + s.loc + ' 則的留言者自稱在地人或常客。' : '。') })
+      h('p', { text: (sv == null ? '評論不到 ' + ENOUGH + ' 則，先不給星等。' : isLow(s) ? '低分評論比高分多。' : '') + '討論出自 ' + pf.join('、') + '（' + srcCount(usedArts.map(function (i) { return arts[i]; })) + '）' + (s.loc ? '，其中 ' + s.loc + ' 則的留言者自稱在地人或常客。' : '。') })
     ]));
     else v.appendChild(h('p', { class: 'sum', text: '這家是網友推薦的口袋名單，還沒有收集到評論，所以沒有星等。' }));
     var q = encodeURIComponent(s.n + ' ' + state.city.full + (s.d ? ' ' + s.d : ''));
@@ -414,7 +419,7 @@ var rb = $('rates'); rb.textContent = '';
       usedArts.forEach(function (i) {
         var a = arts[i];
         var link = /^https:\/\//.test(a.u) ? h('a', { href: a.u, target: '_blank', rel: 'noopener', text: a.t || a.u }) : h('span', { text: a.t });
-        sl.appendChild(h('li', null, [link, h('span', { text: [a.via + ' 報導', '轉述 ' + a.pf + ' 討論', a.dt].filter(Boolean).join('・') })]));
+        sl.appendChild(h('li', null, [link, h('span', { text: (a.via === POST ? ['網友在 ' + a.pf + ' 寫的分享文', a.dt] : [a.via + ' 報導', '轉述 ' + a.pf + ' 討論', a.dt]).filter(Boolean).join('・') })]));
       });
       v.appendChild(sl);
       v.appendChild(h('p', { class: 'foot', text: '引言是從報導摘錄的留言，可能和原文略有出入。店家資訊會變動，出發前請再確認。' }));
@@ -686,14 +691,15 @@ var rb = $('rates'); rb.textContent = '';
     if (map) setTimeout(function () { map.resize(); }, 60);
   }
   function renderAbout() {
-    var shops = 0, arts = 0, com = 0, pf = {};
-    state.data.cities.forEach(function (c) { shops += c.shops.length; arts += c.articles.length; c.shops.forEach(function (s) { com += s.m.length; }); c.articles.forEach(function (a) { pf[a.pf] = (pf[a.pf] || 0) + 1; }); });
+    var shops = 0, arts = 0, posts = 0, com = 0, pf = {};
+    state.data.cities.forEach(function (c) { shops += c.shops.length; c.shops.forEach(function (s) { com += s.m.length; }); c.articles.forEach(function (a) { if (a.via === POST) posts++; else { arts++; pf[a.pf] = (pf[a.pf] || 0) + 1; } }); });
     var pfs = Object.keys(pf).sort(function (a, b) { return pf[b] - pf[a]; }).map(function (k) { return k + ' ' + pf[k] + ' 篇'; }).join('、');
     var b = $('aboutBody');
     var withHours = 0; state.data.cities.forEach(function (c) { c.shops.forEach(function (s) { if (s.h) withHours++; }); });
-    b.appendChild(h('p', { text: '目前收錄六都 ' + shops + ' 家店、' + com + ' 則網友留言，留言來自 ' + arts + ' 篇新聞報導轉述的討論（' + pfs + '）。' }));
+    b.appendChild(h('p', { text: '目前收錄六都 ' + shops + ' 家店、' + com + ' 則網友留言，留言來自 ' + arts + ' 篇新聞報導轉述的討論（' + pfs + '）' + (posts ? '，以及 ' + posts + ' 篇網友自己寫的分享文' : '') + '。' }));
     b.appendChild(h('ul', null, [
-      h('li', { text: '收的是網友點名或推薦的店，不收部落客、網紅或媒體自己挑的名單。' }),
+      h('li', { text: '收的是網友點名或推薦的店，不收網紅、業配或媒體自己挑的名單。' }),
+      h('li', { text: '少數地區（例如內湖、東湖）新聞沒有轉述網友討論，改收一般網友在 PopDaily、方格子寫的分享文，一篇對一家店算一則評論，出處會標明是分享文。' }),
       h('li', { text: '網友留言多半沒有打星，所以依內容分成兩種：推薦、覺得好吃的算高分（4 到 5 分），不推、覺得普通或還好的算低分（3 分以下）。有褒有貶的列在「其他提到」，不計分。' }),
       h('li', { text: '星等是把高分算 5 分、低分算 1 分，再加上 2 票 3 分取平均。評論不到 ' + ENOUGH + ' 則的不給星等。這不是 Google 的評分，Google 的星等與評論請按店家頁的按鈕查看。' }),
       h('li', { text: '評論滿 ' + ENOUGH + ' 則、而且低分比高分多的店，預設不顯示，點「低分店」可以看到。' }),
