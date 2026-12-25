@@ -207,6 +207,9 @@ body.sheet-big .mapctl, body.sheet-big .maplibregl-ctrl-top-right, body.sheet-bi
 .wz-lab { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 -4px; font-size: 12px; color: var(--muted); min-height: 22px; }
 .seg.wide { display: grid; grid-template-columns: repeat(3, 1fr); }
 .seg.wide button { padding: 6px 4px; }
+#wzTime { grid-template-columns: 1fr 1fr; }
+#wzTime[hidden] { display: none; }
+#wzTime button[aria-pressed="true"] { background: var(--ink); color: var(--paper, var(--bg)); }
 .wz-stage { position: relative; width: min(76vw, 310px, 38vh); aspect-ratio: 1; margin: 12px auto 2px; }
 #wzSvg { width: 100%; height: 100%; display: block; transition: transform 4.2s cubic-bezier(.12, .72, .08, 1); filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .22)); }
 .wz-rim { fill: var(--ink); }

@@ -460,11 +460,12 @@ var rb = $('rates'); rb.textContent = '';
   var TYPES = ['早餐店', '便當', '滷肉飯', '雞肉飯', '飯類', '麵、米粉', '牛肉麵', '拉麵', '水餃湯包', '粥與湯', '小吃', '炸雞滷味', '鵝鴨羊肉', '火鍋', '燒肉串燒', '牛排鐵板',
     '日式', '韓式', '南洋咖哩', '港式', '西式', '中菜熱炒', '海鮮', '素食', '吃到飽', '其他餐廳', '夜市', '咖啡廳', '甜點麵包', '冰與豆花', '飲料', '酒吧'];
   function but(list) { return TYPES.filter(function (t) { return list.indexOf(t) < 0; }); }
+  // from-to: when the wheel opens on this meal; it still counts as going on until till.
   // kinds: types that suit the meal. guess: the ones still fair to suggest for it when a shop's hours are unknown.
   var MEALS = [
-    { k: 'bf', name: '早餐', from: 300, to: 600, at: 480, kinds: ['早餐店', '便當', '滷肉飯', '雞肉飯', '飯類', '麵、米粉', '牛肉麵', '水餃湯包', '粥與湯', '小吃', '鵝鴨羊肉', '南洋咖哩', '西式', '咖啡廳', '甜點麵包'],
+    { k: 'bf', name: '早餐', from: 300, to: 600, till: 660, at: 480, kinds: ['早餐店', '便當', '滷肉飯', '雞肉飯', '飯類', '麵、米粉', '牛肉麵', '水餃湯包', '粥與湯', '小吃', '鵝鴨羊肉', '南洋咖哩', '西式', '咖啡廳', '甜點麵包'],
       guess: ['早餐店', '滷肉飯', '飯類', '麵、米粉', '水餃湯包', '粥與湯', '小吃'] },
-    { k: 'br', name: '早午餐', from: 600, to: 660, at: 630, kinds: but(['夜市', '冰與豆花', '飲料', '酒吧']), guess: but(['夜市', '冰與豆花', '飲料', '酒吧', '燒肉串燒', '炸雞滷味', '甜點麵包', '吃到飽']) },
+    { k: 'br', name: '早午餐', from: 600, to: 660, till: 840, at: 630, kinds: ['早餐店', '咖啡廳', '西式', '港式', '甜點麵包'], guess: ['早餐店', '咖啡廳', '西式', '港式'] },
     { k: 'lu', name: '午餐', from: 660, to: 840, at: 720, kinds: but(['早餐店', '夜市', '甜點麵包', '冰與豆花', '飲料', '酒吧']), guess: but(['早餐店', '夜市', '甜點麵包', '冰與豆花', '飲料', '酒吧', '燒肉串燒', '炸雞滷味']) },
     { k: 'tea', name: '下午茶', from: 840, to: 1020, at: 900, kinds: ['咖啡廳', '甜點麵包', '冰與豆花', '飲料', '小吃', '炸雞滷味', '港式', '西式'], guess: ['咖啡廳', '甜點麵包', '冰與豆花', '飲料', '小吃'] },
     { k: 'di', name: '晚餐', from: 1020, to: 1260, at: 1110, kinds: but(['早餐店', '咖啡廳', '甜點麵包', '冰與豆花', '飲料', '酒吧']) },
@@ -474,24 +475,31 @@ var rb = $('rates'); rb.textContent = '';
   var RANGES = [[1500, '走路就到'], [4000, '騎車可到'], [10000, '遠一點也行']];
   var SLICES = 12, SPIN_MS = 4200;
   // off: types tapped away; seen: shops shown in earlier batches; no: shops turned down with 再轉一次
-  var wz = { meal: null, off: {}, more: false, range: 1500, auto: true, unk: false, slices: [], rot: 0, busy: false, pick: null, seen: {}, no: {} };
+  // now: look for shops open now; otherwise at the meal's usual hour
+  var wz = { meal: null, now: true, off: {}, more: false, range: 1500, auto: true, unk: false, slices: [], rot: 0, busy: false, pick: null, seen: {}, no: {} };
   try { wz.unk = localStorage.getItem('meishi-unk') === '1'; } catch (e) { /* private mode */ }
 
   function currentMeal() {
     var m = minOf(new Date());
     return MEALS.filter(function (x) { return (m >= x.from && m < x.to) || (x.k === 'late' && m < 300); })[0];
   }
+  function going(x) { var m = minOf(new Date()); return x === currentMeal() || (m >= x.from && m < (x.till || x.to)); }
+  // Breakfast picked at eleven means "breakfast food, now". Only a meal still to come starts at its own hour.
+  function wzMeal(x) {
+    var m = minOf(new Date());
+    wz.meal = x; wz.now = going(x) || (m >= x.from && m >= 300); wz.off = {}; wz.auto = true; wz.seen = {}; wz.no = {};
+  }
   function travel(d) { return d <= 1200 ? { min: Math.max(2, Math.round(d / 75)), how: '步行' } : { min: Math.round(4 + d / 350), how: '騎車' }; }
-  // When the meal is the one going on now, time is counted from now plus the trip; otherwise from that meal's usual hour.
-  function wzWhen() {
-    if (wz.meal === currentMeal()) return { now: true, t: new Date() };
+  // Time is counted from now plus the trip, or from the meal's usual hour when that is what was asked for.
+  function wzWhen() { return wz.now ? { now: true, t: new Date() } : wzLater(); }
+  function wzLater() {
     var t = new Date(); t.setHours(Math.floor(wz.meal.at / 60), wz.meal.at % 60, 0, 0);
     var tomorrow = t.getTime() < Date.now();
     if (tomorrow) t.setDate(t.getDate() + 1);
     return { now: false, t: t, label: (tomorrow ? '明天 ' : '今天 ') + hhmm(wz.meal.at) };
   }
   function wzPool(range) {
-    var base = wzWhen(), out = { ok: [], unk: [], types: {} };
+    var base = wzWhen(), out = { ok: [], unk: [], types: {} }, tm = minOf(base.t), early = tm >= 300 && tm < 780;
     state.data.cities.forEach(function (c) {
       c.shops.forEach(function (s) {
         // not on the wheel: no position, may have closed, or the comments so far lean negative
@@ -504,6 +512,7 @@ var rb = $('rates'); rb.textContent = '';
         var o = { s: s, c: c.key, d: d, tr: tr, hi: hi, k: k };
         var yes = hi && ((hi.open && hi.left >= need) || (!hi.open && hi.wait != null && hi.wait <= 20 && hi.span >= need));
         if (!yes && (hi || (wz.meal.guess || wz.meal.kinds).indexOf(k) < 0)) return;
+        if (!yes && k === '早餐店' && early === false) return;   // hours unknown: breakfast shops are mostly closed by the afternoon
         out.types[k] = (out.types[k] || 0) + 1;   // counted even when tapped away, so its chip stays
         if (!wz.off[k]) (yes ? out.ok : out.unk).push(o);
         else out.closed++;
@@ -612,10 +621,14 @@ var rb = $('rates'); rb.textContent = '';
     var base = wzWhen();
     var mb = $('wzMeals'); mb.textContent = '';
     MEALS.forEach(function (m) {
-      mb.appendChild(h('button', { type: 'button', 'aria-pressed': m === wz.meal ? 'true' : 'false', on: { click: function () { wz.meal = m; wz.off = {}; wz.auto = true; wz.seen = {}; wz.no = {}; wzAuto(); wzRender(); } } }, [m.name, m === currentMeal() ? h('small', { text: '現在' }) : null]));
+      mb.appendChild(h('button', { type: 'button', 'aria-pressed': m === wz.meal ? 'true' : 'false', on: { click: function () { wzMeal(m); wzAuto(); wzRender(); } } }, [m.name, going(m) ? h('small', { text: '現在' }) : null]));
     });
     var on = mb.querySelector('[aria-pressed="true"]');   // keep the chosen meal in sight on narrow screens
     if (on) mb.scrollLeft = Math.max(0, on.offsetLeft - mb.offsetLeft - mb.clientWidth + on.offsetWidth + 24);
+    var tb = $('wzTime'), later = wzLater(); tb.textContent = ''; tb.hidden = going(wz.meal);
+    [[true, '現在就吃'], [false, later.label + ' 吃']].forEach(function (o) {
+      tb.appendChild(h('button', { type: 'button', 'aria-pressed': o[0] === wz.now ? 'true' : 'false', on: { click: function () { wz.now = o[0]; wz.auto = true; wz.seen = {}; wz.no = {}; wzAuto(); wzRender(); } } }, [o[1]]));
+    });
     $('wzAll').hidden = !Object.keys(wz.off).length;
     var rb = $('wzRange'); rb.textContent = '';
     RANGES.forEach(function (r) {
@@ -669,7 +682,7 @@ var rb = $('rates'); rb.textContent = '';
     wz.range = RANGES[n[0] >= 8 || (n[0] >= 3 && n[1] === n[0]) ? 0 : n[1] >= 3 || n[2] < 3 ? 1 : 2][0];
   }
   function wzOpen() {
-    wz.meal = currentMeal(); wz.off = {}; wz.more = false; wz.auto = true; wz.seen = {}; wz.no = {}; wz.busy = false; $('wzBox').classList.remove('busy');
+    wzMeal(currentMeal()); wz.more = false; wz.busy = false; $('wzBox').classList.remove('busy');
     $('wheel').hidden = false;   // shown first: the chips are folded by measuring them
     wzAuto(); wzRender();
     $('wzGo').focus({ preventScroll: true });
@@ -678,7 +691,7 @@ var rb = $('rates'); rb.textContent = '';
   function wzSpin() {
     var n = wz.slices.length;
     if (wz.busy || !n) return;
-    wz.busy = true; wz.spun = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzLine').hidden = false;
+    wz.busy = true; wz.spun = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzLine').hidden = false; $('wzUnkRow').hidden = !wz.pool.unk.length;
     $('wzGo').disabled = $('wzHub').disabled = true; $('wzGo').textContent = '轉轉轉…';
     var i = Math.floor(Math.random() * n), step = 360 / n, mid = (i + 0.5) * step + (Math.random() - 0.5) * step * 0.6;
     var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -715,7 +728,7 @@ var rb = $('rates'); rb.textContent = '';
       h('button', { type: 'button', class: 'ghost', text: '再轉一次', on: { click: wzAgain } }),
       h('a', { class: 'ghost', href: 'https://www.google.com/maps/search/?api=1&query=' + q, target: '_blank', rel: 'noopener', text: 'Google 地圖' })
     ]));
-    box.hidden = false; $('wzGo').hidden = true; $('wzLine').hidden = true;
+    box.hidden = false; $('wzGo').hidden = true; $('wzLine').hidden = true; $('wzUnkRow').hidden = true;
     $('wzGo').disabled = $('wzHub').disabled = false;
     if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* not allowed */ } }
     if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
