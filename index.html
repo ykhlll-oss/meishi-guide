@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>美食指南</title>
-<meta name="description" content="在地人推薦的台灣美食地圖：打開就用 GPS 找附近被網友點名的店，顯示幾則推薦、來自哪些平台。">
+<meta name="description" content="在地人推薦的台灣美食地圖：打開就用 GPS 找附近被網友點名的店，看得到網友星等、好評與負評。">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -26,7 +26,6 @@
     <div class="brand">
       <h1>美食指南</h1>
       <p class="tag">在地人點名的店</p>
-      <button id="mineBtn" class="ghost" type="button" aria-haspopup="dialog">我的清單</button>
       <button id="aboutBtn" class="ghost" type="button" aria-haspopup="dialog">資料說明</button>
     </div>
     <nav id="cities" class="chips" aria-label="城市"></nav>
@@ -51,11 +50,13 @@
         <span id="whereNote"></span>
       </div>
       <div id="cats" class="chips small" aria-label="類別"></div>
+      <div id="rates" class="chips small" aria-label="評價篩選"></div>
       <div class="bar">
         <strong id="count"></strong>
         <div class="seg" role="group" aria-label="排序">
           <button id="sortDist" type="button" aria-pressed="true">離我近</button>
-          <button id="sortRec" type="button" aria-pressed="false">推薦多</button>
+          <button id="sortStar" type="button" aria-pressed="false">星等高</button>
+          <button id="sortRec" type="button" aria-pressed="false">好評多</button>
         </div>
       </div>
       <ol id="list"></ol>
@@ -70,23 +71,6 @@
     <h2 id="aboutTitle">這些資料怎麼來的</h2>
     <div id="aboutBody"></div>
     <button id="aboutClose" type="button" class="primary">知道了</button>
-  </div>
-</div>
-
-<div id="mine" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mineTitle">
-  <div class="modalbox">
-    <h2 id="mineTitle">我的清單</h2>
-    <p>把你在 Google 地圖存的地點放進來，地圖上會用綠色圓圈標出來；和在地人點名的店對得上的，會標上「你存過」。</p>
-    <p class="quiet">這些地點只存在這支手機的瀏覽器裡，不會上傳到任何地方。</p>
-    <p id="mineStat" class="stat"></p>
-    <label class="filepick">選擇清單檔案
-      <input id="mineFile" type="file" multiple accept=".json,.geojson,.csv,application/json,text/csv,text/comma-separated-values">
-    </label>
-    <p class="quiet">可以選整理好的清單檔（.json），或 Google 匯出的「已儲存」清單（.csv）與 Saved Places.json，一次可選多個檔案。Google 的 .csv 沒有座標，直接匯入時位置是推算的，可能差到幾公里，地圖上會用淡色小圈表示。</p>
-    <div class="acts">
-      <button id="mineClose" type="button" class="primary">完成</button>
-      <button id="mineClear" type="button" class="ghost" hidden>清除我的清單</button>
-    </div>
   </div>
 </div>
 
