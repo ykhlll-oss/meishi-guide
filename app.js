@@ -13,8 +13,8 @@
   var TILESETS = { ov: [5, 9], north: [10, 14], taichung: [10, 14], tainan: [10, 14], kaohsiung: [10, 14] };
   var CATS = ['全部', '飯類', '麵食', '湯與羹', '小吃', '早餐', '火鍋燒肉', '餐廳', '甜點飲料', '夜市'];
   // Comment filters: what the collected comments say about a shop.
-  var RATES = [['all', '全部'], ['s4', '4 星以上'], ['s3', '3 星以上'], ['has', '有留言'], ['neg', '有負評']];
-  var PAGE = 80;
+  var RATES = [['all', '全部'], ['s4', '4 星以上'], ['has', '有評論'], ['neg', '有低分評論'], ['low', '低分店']];
+  var PAGE = 80, ENOUGH = 5; // fewer comments than ENOUGH give no stars and no verdict
   var LS_KEY = 'meishi-guide-v1';
 
   var $ = function (id) { return document.getElementById(id); };
@@ -71,18 +71,21 @@
   function filtered() {
     return cityShops().filter(function (s) { return (state.cat === '全部' || s.cat === state.cat) && rateOk(s, state.rate); });
   }
-  // Stars come only from the comments collected here: a good comment counts 5, a bad one 1, and two neutral 3-star votes are
-  // added so that a couple of comments cannot reach either end. Fewer than two comments gives no stars.
+  // Stars come only from the comments collected here: a high comment counts 5, a low one 1, and two neutral 3-star votes are
+  // added so that a handful of comments cannot reach either end. Too few comments give no stars.
   function stars(s) {
     var n = s.pos + s.neg;
-    return n < 2 ? null : Math.round((6 + 5 * s.pos + s.neg) / (2 + n) * 10) / 10;
+    return n < ENOUGH ? null : Math.round((6 + 5 * s.pos + s.neg) / (2 + n) * 10) / 10;
   }
+  // A low-rated shop has enough comments and more low ones than high ones. It is left out unless asked for.
+  function isLow(s) { return s.pos + s.neg >= ENOUGH && s.neg > s.pos; }
   function rateOk(s, r) {
+    if (r === 'low') return isLow(s);
+    if (r === 'neg') return s.neg > 0;
+    if (isLow(s)) return false;
     if (r === 'all') return true;
     if (r === 'has') return s.pos + s.neg > 0;
-    if (r === 'neg') return s.neg > 0;
-    var v = stars(s);
-    return v != null && v >= (r === 's4' ? 4 : 3);
+    return (stars(s) || 0) >= 4;
   }
   function starBar(v) {
     return h('span', { class: 'stars', role: 'img', 'aria-label': v.toFixed(1) + ' 顆星，滿分 5 顆' }, [h('span', { class: 'on', style: 'width:' + (v / 5 * 100).toFixed(1) + '%', text: '★★★★★' }), h('span', { class: 'off', text: '★★★★★' })]);
@@ -171,7 +174,7 @@
     return {
       type: 'FeatureCollection',
       features: filtered().filter(function (s) { return s.x != null; }).map(function (s) {
-        var v = stars(s), k = !s.m.length ? 'none' : (v == null ? s.neg > 0 : v < 3) ? 'low' : 'good';
+        var v = stars(s), k = !s.m.length ? 'none' : s.neg > s.pos ? 'low' : 'good';
         return { type: 'Feature', geometry: { type: 'Point', coordinates: [s.x, s.y] }, properties: { id: s.id, n: s.n, pos: s.pos, k: k, w: s.pos + s.neg, lab: v == null ? '' : v.toFixed(1), ap: s.p === 'approx' ? 1 : 0 } };
       })
     };
@@ -312,16 +315,18 @@ var rb = $('rates'); rb.textContent = '';
   // ---------- list ----------
   function row(s, d) {
     var badges = [], v = stars(s), n = s.pos + s.neg;
+    if (isLow(s)) badges.push(h('span', { class: 'badge lowshop', text: '低分評論較多' }));
     if (s.loc) badges.push(h('span', { class: 'badge local', text: '自稱在地人 ' + s.loc }));
     platforms(s).forEach(function (p) { badges.push(h('span', { class: 'badge', text: p })); });
-    if (!s.m.length) badges.push(h('span', { class: 'badge', text: '還沒有留言' }));
+    if (!s.m.length) badges.push(h('span', { class: 'badge', text: '還沒有評論' }));
     if (s.p === 'multi') badges.push(h('span', { class: 'badge warn', text: '多家分店' }));
     if (s.note) badges.push(h('span', { class: 'badge warn', text: '可能已停業' }));
     var sub = [s.dish || (s.m.length ? '' : s.cat), s.d].filter(Boolean).join('・');
     var score = v != null ? [h('b', { class: 'num', text: v.toFixed(1) }), starBar(v)] : [];
-    if (s.pos) score.push(h('span', { class: 'good', text: '好評 ' + s.pos }));
-    if (s.neg) score.push(h('span', { class: 'bad', text: '負評 ' + s.neg }));
-    if (!n && s.m.length) score.push(h('span', { class: 'bad', text: '只有中性留言' }));
+    if (s.pos) score.push(h('span', { class: 'good', text: '高分 ' + s.pos }));
+    if (s.neg) score.push(h('span', { class: 'low', text: '低分 ' + s.neg }));
+    if (n && v == null) score.push(h('span', { class: 'bad', text: '評論還少' }));
+    if (!n && s.m.length) score.push(h('span', { class: 'bad', text: '只被提到，沒有評價' }));
     var right;
     if (d != null) right = h('div', { class: 'dist' }, [(s.p === 'approx' ? '約 ' : '') + fmtDist(d), h('small', { text: s.p === 'approx' ? '大概位置' : walk(d) })]);
     else right = h('div', { class: 'dist' }, [h('small', { text: s.p === 'multi' ? '未標示' : '位置待查' })]);
@@ -333,7 +338,7 @@ var rb = $('rates'); rb.textContent = '';
   function renderList() {
     if (!state.city) return;
     var all = filtered();
-    function val(s) { var v = stars(s); return v != null ? v : s.pos ? 2.9 : s.m.length ? 1 : 2; }
+    function val(s) { var v = stars(s); return v != null ? v : s.pos > s.neg ? 0.9 : s.pos ? 0.7 : s.m.length ? 0.1 : 0.5; }
     function byStars(a, b) { return val(b) - val(a) || b.pos - a.pos; }
     function byCount(a, b) { return b.pos - a.pos || b.neg - a.neg; }
     var onMap = all.filter(function (s) { return s.x != null; }).map(function (s) { return { s: s, d: dist(state.anchor, [s.x, s.y]) }; });
@@ -347,12 +352,14 @@ var rb = $('rates'); rb.textContent = '';
       list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 家還沒辦法標在地圖上（報導沒寫位置，或有多家分店）' }));
       off.forEach(function (s) { list.appendChild(row(s, null)); });
     }
+    var hid = state.rate === 'all' || state.rate === 's4' || state.rate === 'has' ? cityShops().filter(function (s) { return isLow(s) && (state.cat === '全部' || s.cat === state.cat); }) : [];
+    if (hid.length) list.appendChild(h('li', { class: 'more' }, [h('button', { type: 'button', class: 'ghost', text: '另有 ' + hid.length + ' 家低分評論較多，點這裡看', on: { click: function () { state.rate = 'low'; refilter(); } } })]));
     if (!all.length) list.appendChild(h('li', { class: 'empty', text: '這個條件目前沒有店家，換一個篩選看看' }));
     var km = 1, near = onMap.filter(function (o) { return o.d <= 1000; }).length;
     if (near < 3) { var n2 = onMap.filter(function (o) { return o.d <= 2000; }).length; if (n2 > near) { km = 2; near = n2; } }
     $('count').textContent = state.sort === 'dist' ? km + ' 公里內 ' + near + ' 家（共 ' + all.length + '）' : state.city.name + '共 ' + all.length + ' 家';
     [['sortDist', 'dist'], ['sortStar', 'star'], ['sortRec', 'rec']].forEach(function (x) { $(x[0]).setAttribute('aria-pressed', state.sort === x[1] ? 'true' : 'false'); });
-    $('listFoot').textContent = '星等是依這裡收集到的網友留言計算，不是 Google 的評分；至少 2 則評價才會顯示。';
+    $('listFoot').textContent = '星等是依這裡收集到的網友評論計算，不是 Google 的評分；至少 ' + ENOUGH + ' 則評論才會顯示。';
   }
   function showList() { $('detailView').hidden = true; $('listView').hidden = false; setSel(null); }
 
@@ -373,10 +380,11 @@ var rb = $('rates'); rb.textContent = '';
     var pf = platforms(s), usedArts = [], sv = stars(s);
     s.m.forEach(function (m) { if (usedArts.indexOf(m.a) < 0) usedArts.push(m.a); });
     if (s.m.length) v.appendChild(h('div', { class: 'sum' }, [
-      h('div', { class: 'score big' }, [sv != null ? h('b', { class: 'num', text: sv.toFixed(1) }) : null, sv != null ? starBar(sv) : null, h('span', { class: s.pos ? 'good' : 'bad', text: '好評 ' + s.pos }), h('span', { class: 'bad', text: '負評 ' + s.neg })]),
-      h('p', { text: (sv == null ? '評價不到 2 則，先不給星等。' : '') + '討論出自 ' + pf.join('、') + '（' + usedArts.length + ' 篇報導轉述）' + (s.loc ? '，其中 ' + s.loc + ' 則的留言者自稱在地人或常客。' : '。') })
+      h('div', { class: 'score big' }, [sv != null ? h('b', { class: 'num', text: sv.toFixed(1) }) : null, sv != null ? starBar(sv) : null, h('span', { class: s.pos ? 'good' : 'bad', text: '高分 ' + s.pos + ' 則' }), h('span', { class: s.neg ? 'low' : 'bad', text: '低分 ' + s.neg + ' 則' })]),
+      s.pos + s.neg ? h('div', { class: 'split', role: 'img', 'aria-label': '高分 ' + s.pos + ' 則，低分 ' + s.neg + ' 則' }, [h('i', { class: 'hi', style: 'flex:' + s.pos }), h('i', { class: 'lo', style: 'flex:' + s.neg })]) : null,
+      h('p', { text: (sv == null ? '評論不到 ' + ENOUGH + ' 則，先不給星等。' : isLow(s) ? '低分評論比高分多。' : '') + '討論出自 ' + pf.join('、') + '（' + usedArts.length + ' 篇報導轉述）' + (s.loc ? '，其中 ' + s.loc + ' 則的留言者自稱在地人或常客。' : '。') })
     ]));
-    else v.appendChild(h('p', { class: 'sum', text: '這家是網友推薦的口袋名單，還沒有收集到留言，所以沒有星等。' }));
+    else v.appendChild(h('p', { class: 'sum', text: '這家是網友推薦的口袋名單，還沒有收集到評論，所以沒有星等。' }));
     var q = encodeURIComponent(s.n + ' ' + state.city.full + (s.d ? ' ' + s.d : ''));
     v.appendChild(h('div', { class: 'acts' }, [h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + q, target: '_blank', rel: 'noopener', text: '看 Google 地圖的評論與星等' })]));
     if (s.note) v.appendChild(h('p', { class: 'note alert', text: s.note }));
@@ -384,7 +392,7 @@ var rb = $('rates'); rb.textContent = '';
     else if (s.p === 'multi') v.appendChild(h('p', { class: 'note', text: '這家有多家分店，留言沒有指明哪一家，所以沒有標在地圖上。' }));
     else if (s.p === 'none') v.appendChild(h('p', { class: 'note', text: '報導沒有寫位置，也還對不到地圖資料' + (s.hint ? '。線索：' + s.hint : '') + '。' }));
     else if (s.pn && s.pn !== s.n) v.appendChild(h('p', { class: 'note', text: '地圖位置對應的店名：' + s.pn }));
-    [[1, '好評', ''], [-1, '負評', 'neg'], [0, '其他提到', 'neu']].forEach(function (g) {
+    [[1, '高分評論', ''], [-1, '低分評論', 'neg'], [0, '其他提到', 'neu']].forEach(function (g) {
       var ms = s.m.filter(function (m) { return m.s === g[0]; }).sort(function (a, b) { return (b.l - a.l) || ((b.q ? 1 : 0) - (a.q ? 1 : 0)); });
       if (!ms.length) return;
       v.appendChild(h('h4', { class: 'sub', text: g[1] + '（' + ms.length + '）' }));
@@ -427,8 +435,10 @@ var rb = $('rates'); rb.textContent = '';
     b.appendChild(h('p', { text: '目前收錄六都 ' + shops + ' 家店、' + com + ' 則網友留言，留言來自 ' + arts + ' 篇新聞報導轉述的討論（' + pfs + '）。' }));
     b.appendChild(h('ul', null, [
       h('li', { text: '收的是網友點名或推薦的店，不收部落客、網紅或媒體自己挑的名單。' }),
-      h('li', { text: '星等只用這裡收集到的留言計算：好評算 5 分、負評算 1 分，再加上 2 票 3 分取平均，避免一兩則留言就滿分。評價不到 2 則的不給星等。這不是 Google 的評分，Google 的星等與評論請按店家頁的按鈕查看。' }),
-      h('li', { text: '好評和負評都會列出來。地圖上紅色是評價較好的店，灰色是負評較多的店，空心圓是網友推薦但還沒有留言的店。' }),
+      h('li', { text: '網友留言多半沒有打星，所以依內容分成兩種：推薦、覺得好吃的算高分（4 到 5 分），不推、覺得普通或還好的算低分（3 分以下）。有褒有貶的列在「其他提到」，不計分。' }),
+      h('li', { text: '星等是把高分算 5 分、低分算 1 分，再加上 2 票 3 分取平均。評論不到 ' + ENOUGH + ' 則的不給星等。這不是 Google 的評分，Google 的星等與評論請按店家頁的按鈕查看。' }),
+      h('li', { text: '評論滿 ' + ENOUGH + ' 則、而且低分比高分多的店，預設不顯示，點「低分店」可以看到。' }),
+      h('li', { text: '地圖上紅色是高分較多的店，灰色是低分較多的店，空心圓是網友推薦但還沒有評論的店。' }),
       h('li', { text: '這一版讀的是新聞對討論串的轉述，還不是 PTT、Dcard、Threads 的原始留言，所以每家店的推薦則數偏少。' }),
       h('li', { text: '留言者有自稱在地人或常客時，會標上「自稱在地人」；沒有標的只代表報導沒有提到。' }),
       h('li', { text: '引言是摘錄，可能和原文略有出入，請點出處看報導。' }),

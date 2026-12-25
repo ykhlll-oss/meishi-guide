@@ -183,3 +183,9 @@ body.sheet-big .mapctl, body.sheet-big .maplibregl-ctrl-top-right, body.sheet-bi
 .bar strong { font-size: 13px; }
 .bar { gap: 6px; }
 .seg button { padding: 4px 9px; }
+.score .low { color: var(--ink); font-weight: 600; }
+.badge.lowshop { background: var(--ink); color: var(--bg); font-weight: 600; }
+.split { display: flex; gap: 2px; height: 6px; margin: 8px 0 2px; }
+.split i { display: block; border-radius: 3px; }
+.split .hi { background: var(--accent); }
+.split .lo { background: var(--muted); }
