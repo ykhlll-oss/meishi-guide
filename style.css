@@ -148,6 +148,7 @@ body.detail #grip span { background: rgba(255, 255, 255, .75); box-shadow: 0 0 4
 .gcard gmp-place-details { display: block; width: 100%; max-width: 420px; margin: 0 auto; border: 0; border-radius: 18px; background: var(--raise); font-size: 15px;
   --gmp-mat-font-family: var(--body); --gmp-star-rating-color: var(--star); --gmp-mat-color-primary: var(--bulb-text); --gmp-mat-color-secondary-container: var(--sink, rgba(127,127,127,.22)); --gmp-mat-color-on-secondary-container: var(--ink);
   --gmp-mat-color-surface: var(--raise); --gmp-mat-color-on-surface: var(--ink); --gmp-mat-color-on-surface-variant: var(--muted); --gmp-mat-color-outline-decorative: var(--line); --gmp-mat-color-disabled-surface: var(--line); --gmp-dialog-border-radius: 18px; --gmp-collage-border-radius-outer: 14px; }
+.ghrs, .real .nohrs { display: none; } .real .ghrs { display: inline; } .real p.ghrs { display: block; }   /* who tells the hours: us, or the card */
 .gmore { display: block; width: 100%; max-width: 420px; margin: 8px auto 0; }
 .real > .acts .primary { display: none; } .real > .acts .plain { grid-column: 1 / -1; background: var(--bulb); color: var(--bulb-ink); }   /* the card has its own link to Google Maps */
 .real > .shot { height: 52px; min-height: 0; background: none; } .real > .shot > .ph, .real > .shot > .cap, .real > .shot::after { display: none; }
@@ -171,7 +172,7 @@ body.detail #grip span { background: rgba(255, 255, 255, .75); box-shadow: 0 0 4
 .quotes li.neg { box-shadow: inset 3px 0 0 var(--bad); }
 .quotes q { quotes: none; overflow-wrap: anywhere; }
 .quotes .who { font-size: 12px; color: var(--muted); margin-top: 2px; } .quotes .who b { color: var(--bulb-text); font-weight: 600; }
-.note { font-size: 13px; color: var(--muted); margin-top: 8px; } .note.alert { color: var(--bad); font-weight: 600; }
+.note { font-size: 13px; color: var(--muted); margin-top: 8px; } .note.alert { color: var(--bad); font-weight: 600; } .note.moved { color: var(--ink); background: var(--raise); border-radius: 12px; padding: 9px 13px; margin-top: 12px; }
 details.srcs { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
 details.srcs summary { cursor: pointer; font-weight: 700; font-size: 14px; } details.srcs ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
 details.srcs a { color: var(--ink); text-underline-offset: 2px; overflow-wrap: anywhere; } details.srcs span { display: block; color: var(--muted); font-size: 12px; }

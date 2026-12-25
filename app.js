@@ -146,8 +146,9 @@
   // Places UI Kit: photos of the shop, its rating with the number of reviews, and a summary of them. Google draws the card; its
   // terms let us show it but not keep or rework what it says. Every shop looked at counts against the daily limit, so the card is
   // asked for only when somebody opens a shop, and used again while the app stays open. Without it the dish picture stays.
+  // Where we have no hours of our own, Google's are shown too. Google then sorts the card into two tabs, with the summary under 評論.
   var GKEY = document.documentElement.getAttribute('data-gkey') || '', gApi = null, gOff = !GKEY, gCards = {};
-  var GPARTS = ['media', 'rating', 'review-summary', 'attribution'];
+  var GPARTS = ['media', 'rating', 'price', 'review-summary', 'attribution'], GHOURS = ['media', 'rating', 'price', 'opening-hours', 'review-summary', 'reviews', 'attribution'];
   function googleApi() {
     return gApi || (gApi = new Promise(function (ok, no) {
       var sc = document.createElement('script');
@@ -163,11 +164,12 @@
   function googleCard(s, box, host, more) {
     if (gOff || !s.g) return;
     function show(el) {
-      var rv = el.querySelector('gmp-place-reviews'); if (rv) rv.remove();
+      var rv = el.querySelector('gmp-place-reviews'), go = box.querySelector('[data-go]'); if (rv && s.h) rv.remove();
       el.querySelector('gmp-place-attribution').setAttribute('light-scheme-color', more ? 'gray' : 'white');   // the wheel is dark whatever the phone says, and the card would follow the phone
       if (el.parentNode !== host) host.appendChild(el);
       box.classList.add('real');
-      if (more) host.appendChild(h('button', { type: 'button', class: 'plain gmore', text: '看 Google 評論', on: { click: function () {
+      if (go) { go.href = go.dataset.go; go.textContent = '帶我去'; }   // the card says whether it is open, so no detour to the map
+      if (more && s.h) host.appendChild(h('button', { type: 'button', class: 'plain gmore', text: '看 Google 評論', on: { click: function () {
         var on = el.querySelector('gmp-place-reviews');
         if (on) { on.remove(); host.scrollIntoView({ block: 'start' }); } else el.appendChild(document.createElement('gmp-place-reviews'));
         this.textContent = on ? '看 Google 評論' : '收起 Google 評論';
@@ -178,7 +180,7 @@
       if (!host.isConnected || host.firstChild) return;   // left meanwhile
       var el = document.createElement('gmp-place-details'), rq = document.createElement('gmp-place-details-place-request');
       rq.setAttribute('place', s.g); el.appendChild(rq);
-      GPARTS.forEach(function (k) { var x = document.createElement('gmp-place-' + k); if (k === 'media') x.setAttribute('lightbox-preferred', ''); el.appendChild(x); });
+      (s.h ? GPARTS : GHOURS).forEach(function (k) { var x = document.createElement('gmp-place-' + k); if (k === 'media') x.setAttribute('lightbox-preferred', ''); el.appendChild(x); });
       el.addEventListener('gmp-load', function () { gCards[s.id] = el; if (el.parentNode === host) show(el); });
       el.addEventListener('gmp-error', function () { el.remove(); });
       host.appendChild(el);
@@ -487,6 +489,7 @@
     add(h('p', { class: 'dsub', text: [[s.d, s.addr].filter(Boolean).join(' ') || state.city.full, s.pr ? '每人' + price(s) + '（估計）' : null].filter(Boolean).join('・') }));
     if (s.h) { var hn = hoursAt(s, new Date()); add(h('p', { class: 'dopen' + (hn.open ? '' : ' shut') }, [h('b', { text: hn.open ? '營業中' : '休息中' }), '　今天 ' + todayHours(s)])); }
     if (s.note) add(h('p', { class: 'note alert', text: s.note }));
+    if (s.mv) add(h('p', { class: 'note moved', text: s.mv }));
     add(real);
     add(h('div', { class: 'acts' }, [h('a', { class: 'primary', href: gmap(s, state.city), target: '_blank', rel: 'noopener', text: '在 Google 地圖中開啟' }), h('a', { class: 'plain', href: gmap(s, state.city, true), target: '_blank', rel: 'noopener', text: '導航' })]));
     if (s.m.length) add(h('div', { class: 'panel' }, [
@@ -507,7 +510,10 @@
       }));
     });
     var notes = [];
-    if (s.h) notes.push('營業時間來自 ' + hoursSource(s) + '，可能已變動，出發前請再確認。'); else notes.push('還沒有這家的營業時間，出發前請先看 Google 地圖。');
+    if (s.h) notes.push('營業時間來自 ' + hoursSource(s) + '，可能已變動，出發前請再確認。'); else {
+      add(h('p', { class: 'note nohrs', style: 'margin-top:20px', text: '還沒有這家的營業時間，出發前請先看 Google 地圖。' }));
+      add(h('p', { class: 'note ghrs', style: 'margin-top:20px', text: '營業時間看上面 Google 的資料。那裡沒有寫時間的話，可能是店家沒填，也可能已經歇業，出發前先點開 Google 地圖確認。' }));
+    }
     if (s.p === 'approx') notes.push('地圖上是大概位置（' + (s.pn || '附近') + '），討論沒有寫確切地址。');
     else if (s.p === 'multi') notes.push('這家有多家分店，留言沒有指明哪一家，所以沒有標在地圖上。');
     else if (s.p === 'none') notes.push('討論沒有寫位置，也還對不到地圖資料' + (s.hint ? '。線索：' + s.hint : '') + '。');
@@ -598,6 +604,7 @@
       c.data.shops.forEach(function (s) {
         // not on the table: no position, may have closed, or the comments so far lean negative
         if (s.x == null || isLow(s) || s.note || s.neg > s.pos) return;
+        if (!s.h && !s.g) return;   // neither hours of ours nor a card of Google's: nothing would tell whether it still exists
         var k = s.t;
         if (q.meal.kinds.indexOf(k) < 0) return;
         var d = dist(state.anchor, [s.x, s.y]);
@@ -805,8 +812,9 @@
     box.appendChild(h('div', { class: 'dish' }, [pic(s, true, true), caption(s), h('div', { class: 'dish-t' }, [h('p', { class: 'kick', text: '就吃這家' }), h('h3', { text: s.n }), h('p', { text: [kindOf(s), s.d].filter(Boolean).join('・') })])]));
     var real = h('div', { class: 'gcard' }); box.appendChild(real);
     fact(o.tr.how === '步行' ? '🚶' : '🛵', [o.tr.how + '約 ' + o.tr.min + ' 分，' + (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d)]);
-    if (!o.hi) fact('🕐', [h('span', { class: 'ask', text: '還沒有這家的營業時間，出發前先看一下 Google 地圖。' })]);
+    if (!o.hi) fact('🕐', [h('span', { class: 'ask nohrs', text: '還沒有這家的營業時間，出發前先看一下 Google 地圖。' }), h('span', { class: 'ghrs', text: '現在有沒有開，看上面 Google 的營業時間。那裡沒有寫時間的話，先點開 Google 地圖確認。' })]);
     else fact('🕐', [(o.hi.open ? (wz.now ? '到的時候有開，' : later(wz.meal).label + ' 有開，') + '營業到 ' + o.hi.close : o.hi.opens + ' 開門，營業到 ' + o.hi.close), h('small', { text: '來自 ' + hoursSource(s) + '，可能已變動' })]);
+    if (s.mv) fact('📦', [s.mv]);
     if (s.pr) fact('💰', ['每人' + price(s) + '（估計）']);
     if (score.length) fact('⭐', [h('div', { class: 'score' }, score)]);
     if (s.top) fact('💬', ['大家常提到 ' + s.top.slice(0, 3).map(function (t) { return t[0]; }).join('、')]);
@@ -814,7 +822,7 @@
     if (q) box.appendChild(h('div', { class: 'say' }, [q.q, h('small', { text: (q.u || '網友') + '・' + o.c.data.articles[q.a].pf + (q.l ? '・自稱在地人' : '') })]));
     else if (!s.m.length) box.appendChild(h('div', { class: 'say' }, ['網友推薦的口袋名單，還沒有收集到評論。']));
     box.appendChild(h('div', { class: 'wz-acts' }, [
-      h('a', { class: 'primary', href: gmap(s, o.c, !!o.hi), target: '_blank', rel: 'noopener', text: o.hi ? '帶我去' : '先看 Google 地圖' }),
+      h('a', { class: 'primary', href: gmap(s, o.c, !!o.hi), 'data-go': o.hi ? null : gmap(s, o.c, true), target: '_blank', rel: 'noopener', text: o.hi ? '帶我去' : '先看 Google 地圖' }),
       h('button', { type: 'button', class: 'plain', text: '看評論', on: { click: function () { wzShop(o); } } }),
       h('button', { type: 'button', class: 'plain', text: '再轉一次', on: { click: function () { wzBack(); wzOut(o); wzSpin(); } } })
     ]));
@@ -966,7 +974,7 @@
       '目前 ' + hrs + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動。']);
     sec('價位怎麼來的', ['每人價位是依餐點種類和公開報導估的大概範圍，不是店家公告的價格，也不是 Google 的資料。看不出賣什麼的店沒有價位，選了預算就不會出現。']);
     sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。']);
-    if (GKEY) sec('Google 的資料', [h('p', null, ['店家的實拍照片、Google 星等、評論總數和評論總結由 Google 地圖提供，點開店家時才向 Google 讀取，這裡不儲存。使用時適用 ', h('a', { href: 'https://maps.google.com/help/terms_maps/', target: '_blank', rel: 'noopener', text: 'Google 地圖服務條款' }), ' 和 ', h('a', { href: 'https://policies.google.com/privacy?hl=zh-TW', target: '_blank', rel: 'noopener', text: 'Google 隱私權政策' }), '。'])]);
+    if (GKEY) sec('Google 的資料', [h('p', null, ['店家的實拍照片、Google 星等、評論總數、評論總結、價位，還有我們沒有查到的營業時間，由 Google 地圖提供，點開店家時才向 Google 讀取，這裡不儲存。使用時適用 ', h('a', { href: 'https://maps.google.com/help/terms_maps/', target: '_blank', rel: 'noopener', text: 'Google 地圖服務條款' }), ' 和 ', h('a', { href: 'https://policies.google.com/privacy?hl=zh-TW', target: '_blank', rel: 'noopener', text: 'Google 隱私權政策' }), '。'])]);
     var ul = h('ul'), det = h('details', { class: 'credits' }, [h('summary', { text: '照片出處' }), ul]);
     sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍。它們是 Flickr 攝影者用創用 CC 授權分享的作品，這裡都裁切、縮小過，並沿用原本的授權。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
     det.addEventListener('toggle', function () {
