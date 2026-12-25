@@ -217,6 +217,7 @@ body.sheet-big .mapctl, body.sheet-big .maplibregl-ctrl-top-right, body.sheet-bi
 .sl0, .sl1, .sl2 { stroke: var(--ink); stroke-width: .6; }
 #wzSvg text { font-family: var(--font-body); font-weight: 700; }
 .st0 { fill: var(--accent-ink); } .st1 { fill: #2a1a12; } .st2 { fill: var(--local-ink); }
+.wz-q { fill: #1b2421; stroke: #fff6e9; stroke-width: .7; } .wz-qt { fill: #fff6e9; }
 .wz-pointer { position: absolute; left: 50%; top: -10px; transform: translateX(-50%); width: 0; height: 0; border-left: 11px solid transparent; border-right: 11px solid transparent; border-top: 22px solid var(--ink); z-index: 2; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
 .wz-pointer::after { content: ""; position: absolute; left: -6px; top: -20px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 12px solid var(--local); }
 #wzHub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 27%; aspect-ratio: 1; border-radius: 50%; border: 4px solid var(--surface); background: var(--ink); color: var(--bg); font-family: var(--font-display); font-size: 22px; font-weight: 900; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); padding: 0; }

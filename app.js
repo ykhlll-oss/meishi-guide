@@ -502,13 +502,21 @@ var rb = $('rates'); rb.textContent = '';
     if (text != null) el.textContent = text;
     return el;
   }
-  function shortName(n, max) {
-    var w = 0, out = '';
-    for (var i = 0; i < n.length; i++) {
-      w += n.charCodeAt(i) > 0x2e7f ? 1 : 0.55;
-      if (w > max) return out.replace(/\s+$/, '') + '…';
-      out += n[i];
+  // Chinese reads best top to bottom, so each character stands upright along its spoke, starting at the rim:
+  // the name under the pointer can be read without tilting your head. The name is shrunk a little before it is cut.
+  function wheelLabel(name, base) {
+    var outer = 91.5, room = outer - 34, chars = Array.from(name.replace(/\s+/g, ' ').trim());
+    function advs(fs) { var p = fs * 1.055; return chars.map(function (ch) { return ch === ' ' ? p * 0.35 : ch.charCodeAt(0) > 0x2e7f ? p : p * 0.7; }); }
+    function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+    var fs = [base, 9, 8.3].filter(function (v) { return v <= base && sum(advs(v)) <= room; })[0];
+    var cut = fs == null; if (cut) fs = Math.min(base, 9);
+    var adv = advs(fs), pitch = fs * 1.055, out = [], r = outer;
+    if (cut) room -= pitch * 0.8;
+    for (var i = 0; i < chars.length && outer - r + adv[i] <= room; i++) {
+      if (chars[i] !== ' ') out.push({ ch: chars[i], r: r - adv[i] / 2, fs: fs });
+      r -= adv[i];
     }
+    if (cut) [0.22, 0.44, 0.66].forEach(function (k) { out.push({ dot: true, r: r - pitch * k }); });
     return out;
   }
   function drawWheel() {
@@ -519,12 +527,28 @@ var rb = $('rates'); rb.textContent = '';
       g.appendChild(svg('text', { y: -44, class: 'wz-nonetext', 'text-anchor': 'middle' }, '這個條件沒有店'));
     }
     var step = 360 / Math.max(n, 1), r = 96, rad = Math.PI / 180;
+    if (n && !wz.busy && (!wz.spun || wz.lastN !== n)) {
+      // At rest, one name stands upright under the pointer instead of a dividing line. Set it without the spin animation.
+      wz.rot = 270 - step / 2 - (n > 1 ? 6 : 0);
+      g.style.transition = 'none'; g.style.transform = 'rotate(' + wz.rot + 'deg)'; g.getBoundingClientRect(); g.style.transition = '';
+    }
+    wz.lastN = n;
     wz.slices.forEach(function (o, i) {
       var a0 = i * step, a1 = a0 + step, col = n % 2 && i === n - 1 && n > 1 ? 2 : i % 2;
       var d = n === 1 ? 'M-' + r + ' 0A' + r + ' ' + r + ' 0 1 1 ' + r + ' 0A' + r + ' ' + r + ' 0 1 1 -' + r + ' 0Z'
         : 'M0 0L' + (r * Math.cos(a0 * rad)).toFixed(2) + ' ' + (r * Math.sin(a0 * rad)).toFixed(2) + 'A' + r + ' ' + r + ' 0 ' + (step > 180 ? 1 : 0) + ' 1 ' + (r * Math.cos(a1 * rad)).toFixed(2) + ' ' + (r * Math.sin(a1 * rad)).toFixed(2) + 'Z';
       g.appendChild(svg('path', { d: d, class: 'sl' + col }));
-      g.appendChild(svg('text', { transform: 'rotate(' + (a0 + step / 2) + ') translate(33 0)', class: 'st' + col, 'dominant-baseline': 'central', 'font-size': n > 6 ? 8.6 : 9.6 }, shortName(o.s.n, n > 6 ? 6.6 : 6) + (o.hi ? '' : ' ?')));
+      var mid = a0 + step / 2;
+      wheelLabel(o.s.n, n > 6 ? 9 : n > 3 ? 9.8 : 10.6).forEach(function (c) {
+        g.appendChild(c.dot ? svg('circle', { transform: 'rotate(' + mid + ')', cx: c.r.toFixed(1), cy: 0, r: 0.85, class: 'st' + col })
+          : svg('text', { transform: 'rotate(' + mid + ') translate(' + c.r.toFixed(1) + ' 0) rotate(90)', class: 'st' + col, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': c.fs }, c.ch));
+      });
+      if (!o.hi) {   // no opening hours on record for this one: a small question mark beside the name
+        var q = svg('g', { transform: 'rotate(' + (mid + Math.min(step * 0.3, 13)) + ') translate(85 0) rotate(90)' });
+        q.appendChild(svg('circle', { r: 4.3, class: 'wz-q' }));
+        q.appendChild(svg('text', { class: 'wz-qt', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 6.4 }, '?'));
+        g.appendChild(q);
+      }
     });
     for (var b = 0; b < 16; b++) g.appendChild(svg('circle', { cx: (99 * Math.cos(b * 22.5 * rad)).toFixed(2), cy: (99 * Math.sin(b * 22.5 * rad)).toFixed(2), r: 1.6, class: 'wz-bulb' }));
   }
@@ -593,7 +617,7 @@ var rb = $('rates'); rb.textContent = '';
   function wzSpin() {
     var n = wz.slices.length;
     if (wz.busy || !n) return;
-    wz.busy = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzStatus').hidden = false;
+    wz.busy = true; wz.spun = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzStatus').hidden = false;
     $('wzGo').disabled = $('wzHub').disabled = true; $('wzGo').textContent = '轉轉轉…';
     var i = Math.floor(Math.random() * n), step = 360 / n, mid = (i + 0.5) * step + (Math.random() - 0.5) * step * 0.6;
     var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
