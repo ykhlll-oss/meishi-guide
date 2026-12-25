@@ -143,6 +143,15 @@ body.detail #grip span { background: rgba(255, 255, 255, .75); box-shadow: 0 0 4
 .shot::after { content: ""; position: absolute; inset: auto 0 0; height: 64px; background: linear-gradient(transparent, rgba(0, 0, 0, .55)); pointer-events: none; }
 .shot.none::after { display: none; }
 .back { position: absolute; left: 12px; top: 14px; z-index: 2; background: rgba(18, 14, 11, .62); color: #fff; }
+.gcard { position: absolute; left: 0; right: 0; opacity: 0; pointer-events: none; }   /* loading, unseen */
+.real .gcard { position: static; opacity: 1; pointer-events: auto; margin: 12px 0 4px; animation: serve .4s ease-out; }
+.gcard gmp-place-details { display: block; width: 100%; max-width: 420px; margin: 0 auto; border: 0; border-radius: 18px; background: var(--raise); font-size: 15px;
+  --gmp-mat-font-family: var(--body); --gmp-star-rating-color: var(--star); --gmp-mat-color-primary: var(--bulb-text); --gmp-mat-color-secondary-container: var(--sink, rgba(127,127,127,.22)); --gmp-mat-color-on-secondary-container: var(--ink);
+  --gmp-mat-color-surface: var(--raise); --gmp-mat-color-on-surface: var(--ink); --gmp-mat-color-on-surface-variant: var(--muted); --gmp-mat-color-outline-decorative: var(--line); --gmp-mat-color-disabled-surface: var(--line); --gmp-dialog-border-radius: 18px; --gmp-collage-border-radius-outer: 14px; }
+.gmore { display: block; width: 100%; max-width: 420px; margin: 8px auto 0; }
+.real > .acts .primary { display: none; } .real > .acts .plain { grid-column: 1 / -1; background: var(--bulb); color: var(--bulb-ink); }   /* the card has its own link to Google Maps */
+.real > .shot { height: 52px; min-height: 0; background: none; } .real > .shot > .ph, .real > .shot > .cap, .real > .shot::after { display: none; }
+.real > .dish { height: auto; overflow: visible; margin: 0; } .real > .dish > .ph, .real > .dish > .cap, .real > .dish::after { display: none; } .real > .dish > .dish-t { position: static; padding: 4px 2px 0; text-shadow: none; }
 .cap { position: absolute; left: 16px; right: 16px; bottom: 8px; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color: #fff; font-size: 12px; text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }
 .cap a { color: inherit; opacity: .85; font-size: 10.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
 .dname { font: 800 27px/1.25 var(--sign); margin-top: 14px; text-wrap: balance; overflow-wrap: anywhere; }

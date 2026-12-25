@@ -139,7 +139,50 @@
   }
   function gmap(s, city, dir) {
     var q = encodeURIComponent(s.n + ' ' + city.full + (s.d ? ' ' + s.d : '') + (s.addr ? ' ' + s.addr : ''));
-    return dir ? 'https://www.google.com/maps/dir/?api=1&destination=' + q : 'https://www.google.com/maps/search/?api=1&query=' + q;
+    return (dir ? 'https://www.google.com/maps/dir/?api=1&destination=' + q : 'https://www.google.com/maps/search/?api=1&query=' + q) + (s.g ? (dir ? '&destination_place_id=' : '&query_place_id=') + s.g : '');
+  }
+
+  // ---------- Google's own card for a shop ----------
+  // Places UI Kit: photos of the shop, its rating with the number of reviews, and a summary of them. Google draws the card; its
+  // terms let us show it but not keep or rework what it says. Every shop looked at counts against the daily limit, so the card is
+  // asked for only when somebody opens a shop, and used again while the app stays open. Without it the dish picture stays.
+  var GKEY = document.documentElement.getAttribute('data-gkey') || '', gApi = null, gOff = !GKEY, gCards = {};
+  var GPARTS = ['media', 'rating', 'review-summary', 'attribution'];
+  function googleApi() {
+    return gApi || (gApi = new Promise(function (ok, no) {
+      var sc = document.createElement('script');
+      window.gm_authFailure = function () { gOff = true; no(new Error('key refused')); };
+      window.gReady = function () { window.google.maps.importLibrary('places').then(ok, no); };
+      sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(GKEY) + '&v=weekly&loading=async&language=zh-TW&region=TW&callback=gReady';
+      sc.onerror = function () { gApi = null; sc.remove(); no(new Error('no connection')); };   // may work next time
+      document.head.appendChild(sc);
+    }));
+  }
+  // Puts the card into host; the class "real" on box (the page around it) then swaps the dish picture for it. Its five reviews are
+  // long, so they stay folded: more adds a button that unfolds them (Google redraws the card without counting it again).
+  function googleCard(s, box, host, more) {
+    if (gOff || !s.g) return;
+    function show(el) {
+      var rv = el.querySelector('gmp-place-reviews'); if (rv) rv.remove();
+      el.querySelector('gmp-place-attribution').setAttribute('light-scheme-color', more ? 'gray' : 'white');   // the wheel is dark whatever the phone says, and the card would follow the phone
+      if (el.parentNode !== host) host.appendChild(el);
+      box.classList.add('real');
+      if (more) host.appendChild(h('button', { type: 'button', class: 'plain gmore', text: '看 Google 評論', on: { click: function () {
+        var on = el.querySelector('gmp-place-reviews');
+        if (on) { on.remove(); host.scrollIntoView({ block: 'start' }); } else el.appendChild(document.createElement('gmp-place-reviews'));
+        this.textContent = on ? '看 Google 評論' : '收起 Google 評論';
+      } } }));
+    }
+    if (gCards[s.id]) return show(gCards[s.id]);
+    googleApi().then(function () {
+      if (!host.isConnected || host.firstChild) return;   // left meanwhile
+      var el = document.createElement('gmp-place-details'), rq = document.createElement('gmp-place-details-place-request');
+      rq.setAttribute('place', s.g); el.appendChild(rq);
+      GPARTS.forEach(function (k) { var x = document.createElement('gmp-place-' + k); if (k === 'media') x.setAttribute('lightbox-preferred', ''); el.appendChild(x); });
+      el.addEventListener('gmp-load', function () { gCards[s.id] = el; if (el.parentNode === host) show(el); });
+      el.addEventListener('gmp-error', function () { el.remove(); });
+      host.appendChild(el);
+    }).catch(function () { /* the dish picture stays */ });
   }
 
   // ---------- map ----------
@@ -438,12 +481,13 @@
     s.m.forEach(function (m) { if (used.indexOf(m.a) < 0) used.push(m.a); });
     add(h('div', { class: s.ph ? 'shot' : 'shot none' }, [pic(s, true, true), caption(s), h('button', { class: 'round back', type: 'button', 'aria-label': '回到清單', on: { click: back } }, [icon('back')])]));
     add(h('h2', { class: 'dname', text: s.n }));
+    var real = h('div', { class: 'gcard' });
     var d = s.x != null ? dist(state.anchor, [s.x, s.y]) : null;
     add(h('p', { class: 'dsub', text: [kindOf(s), d != null ? (s.p === 'approx' ? '約 ' : '') + fmtDist(d) : null, d != null ? walk(d) : null].filter(Boolean).join('・') }));
-    add(h('p', { class: 'dsub', text: [s.d, s.addr].filter(Boolean).join(' ') || state.city.full }));
-    if (s.pr) add(h('p', { class: 'dsub', text: '每人' + price(s) + '（估計）' }));
+    add(h('p', { class: 'dsub', text: [[s.d, s.addr].filter(Boolean).join(' ') || state.city.full, s.pr ? '每人' + price(s) + '（估計）' : null].filter(Boolean).join('・') }));
     if (s.h) { var hn = hoursAt(s, new Date()); add(h('p', { class: 'dopen' + (hn.open ? '' : ' shut') }, [h('b', { text: hn.open ? '營業中' : '休息中' }), '　今天 ' + todayHours(s)])); }
     if (s.note) add(h('p', { class: 'note alert', text: s.note }));
+    add(real);
     add(h('div', { class: 'acts' }, [h('a', { class: 'primary', href: gmap(s, state.city), target: '_blank', rel: 'noopener', text: '在 Google 地圖中開啟' }), h('a', { class: 'plain', href: gmap(s, state.city, true), target: '_blank', rel: 'noopener', text: '導航' })]));
     if (s.m.length) add(h('div', { class: 'panel' }, [
       h('div', { class: 'score' }, [sv != null ? h('b', { class: 'num', text: sv.toFixed(1) }) : null, sv != null ? starBar(sv) : null, h('span', { class: s.pos ? 'good' : 'bad', text: '高分 ' + s.pos + ' 則' }), h('span', { class: s.neg ? 'low' : 'bad', text: '低分 ' + s.neg + ' 則' })]),
@@ -474,6 +518,7 @@
       return h('li', null, [/^https:\/\//.test(a.u) ? h('a', { href: a.u, target: '_blank', rel: 'noopener', text: a.t || a.u }) : a.t, h('span', { text: (a.via === POST ? ['網友在 ' + a.pf + ' 寫的分享文', a.dt] : [a.via + ' 報導', '轉述 ' + a.pf + ' 討論', a.dt]).filter(Boolean).join('・') })]);
     })), h('p', { class: 'note', text: '引言是摘錄，可能和原文略有出入。' })]));
     $('listView').hidden = true; v.hidden = false; v.scrollTop = 0; document.body.classList.add('detail');
+    v.classList.remove('real'); googleCard(s, v, real, true);
     return true;
   }
 
@@ -673,7 +718,7 @@
       p.appendChild(h('button', { type: 'button', class: 'link', text: '放寬條件', on: { click: wzWiden } }));
       return;
     }
-    p.appendChild(h('span', { text: sure === n ? '桌上 ' + n + ' 家都確定' + when + '有開' : sure ? '桌上 ' + n + ' 家，' + sure + ' 家確定' + when + '有開' : '桌上 ' + n + ' 家都還沒有營業時間資料' }));
+    p.appendChild(h('span', { text: n === 1 ? '桌上只有 1 家，' + (sure ? '確定' + when + '有開' : '還沒有營業時間資料') : sure === n ? '桌上 ' + n + ' 家都確定' + when + '有開' : sure ? '桌上 ' + n + ' 家，' + sure + ' 家確定' + when + '有開' : '桌上 ' + n + ' 家都還沒有營業時間資料' }));
     if (n < 10 && (wz.sure || wz.range < 10000 || Object.keys(wz.off).length || Object.keys(wz.pr).length)) p.appendChild(h('span', null, ['選擇有點少，', h('button', { type: 'button', class: 'link', text: '多加幾家', on: { click: wzWiden } })]));
     else p.appendChild(h('span', { text: sure === n ? '點盤子可以先看是什麼' : '有「?」的轉到要先查一下，點盤子可以先看' }));
   }
@@ -758,6 +803,7 @@
     function fact(e, kids) { list.appendChild(h('li', null, [h('span', { 'aria-hidden': 'true', text: e }), h('div', null, kids)])); }
     box.textContent = '';
     box.appendChild(h('div', { class: 'dish' }, [pic(s, true, true), caption(s), h('div', { class: 'dish-t' }, [h('p', { class: 'kick', text: '就吃這家' }), h('h3', { text: s.n }), h('p', { text: [kindOf(s), s.d].filter(Boolean).join('・') })])]));
+    var real = h('div', { class: 'gcard' }); box.appendChild(real);
     fact(o.tr.how === '步行' ? '🚶' : '🛵', [o.tr.how + '約 ' + o.tr.min + ' 分，' + (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d)]);
     if (!o.hi) fact('🕐', [h('span', { class: 'ask', text: '還沒有這家的營業時間，出發前先看一下 Google 地圖。' })]);
     else fact('🕐', [(o.hi.open ? (wz.now ? '到的時候有開，' : later(wz.meal).label + ' 有開，') + '營業到 ' + o.hi.close : o.hi.opens + ' 開門，營業到 ' + o.hi.close), h('small', { text: '來自 ' + hoursSource(s) + '，可能已變動' })]);
@@ -774,6 +820,7 @@
     ]));
     box.appendChild(h('p', { style: 'text-align:center;margin-top:16px' }, [h('button', { type: 'button', class: 'link', text: '回到圓桌換條件', on: { click: function () { wzBack(); wzNote(); } } })]));
     $('wzTop').hidden = $('wzMore').hidden = true; box.hidden = false; $('wheel').scrollTop = 0;
+    box.classList.remove('real'); googleCard(s, box, real);
   }
   function wzBack() { $('wzResult').hidden = true; $('wzTop').hidden = $('wzMore').hidden = false; $('wzStage').classList.remove('pics', 'lit'); $('wheel').scrollTop = 0; wzPlace(); }
   // The shop page opens over the wheel; going back returns to the table or the result as it was.
@@ -784,7 +831,10 @@
     state.scroll = $('listView').scrollTop; var was = state.sheet;
     openDetail(o.s.id); setSheet('big');
     if (map && o.s.x != null) setTimeout(function () { if (map) map.jumpTo({ center: [o.s.x, o.s.y], zoom: 15.4 }); }, 80);
-    open(function () { closeDetail(was); $('wheel').hidden = false; $('wheel').scrollTop = y; });
+    open(function () {
+      closeDetail(was); $('wheel').hidden = false; $('wheel').scrollTop = y;
+      var host = $('wzResult').querySelector('.gcard'); if (host && wz.pick === o && !host.firstChild) googleCard(o.s, $('wzResult'), host);   // the shop page had borrowed the card
+    });
   }
 
   function wzRender() {
@@ -916,6 +966,7 @@
       '目前 ' + hrs + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動。']);
     sec('價位怎麼來的', ['每人價位是依餐點種類和公開報導估的大概範圍，不是店家公告的價格，也不是 Google 的資料。看不出賣什麼的店沒有價位，選了預算就不會出現。']);
     sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。']);
+    if (GKEY) sec('Google 的資料', [h('p', null, ['店家的實拍照片、Google 星等、評論總數和評論總結由 Google 地圖提供，點開店家時才向 Google 讀取，這裡不儲存。使用時適用 ', h('a', { href: 'https://maps.google.com/help/terms_maps/', target: '_blank', rel: 'noopener', text: 'Google 地圖服務條款' }), ' 和 ', h('a', { href: 'https://policies.google.com/privacy?hl=zh-TW', target: '_blank', rel: 'noopener', text: 'Google 隱私權政策' }), '。'])]);
     var ul = h('ul'), det = h('details', { class: 'credits' }, [h('summary', { text: '照片出處' }), ul]);
     sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍，都裁切、縮小過。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
     det.addEventListener('toggle', function () {
