@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-v="c59e2ea246ab">
+<html lang="zh-Hant" data-v="b00db5c86ca8">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,14 +10,14 @@
 <meta property="og:description" content="不知道吃什麼就轉一下。在地人和網友推薦的台灣美食地圖，打開就看附近。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ykhlll-oss.github.io/meishi-guide/">
-<meta property="og:image" content="https://ykhlll-oss.github.io/meishi-guide/cover.jpg?v=c59e2ea246ab">
+<meta property="og:image" content="https://ykhlll-oss.github.io/meishi-guide/cover.jpg?v=b00db5c86ca8">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="zh_TW">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=c59e2ea246ab">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=c59e2ea246ab">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=b00db5c86ca8">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=b00db5c86ca8">
 <link rel="preload" href="f/head.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,9 +25,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#191715" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="f/font.css?v=c59e2ea246ab">
+<link rel="stylesheet" href="f/font.css?v=b00db5c86ca8">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=c59e2ea246ab">
+<link rel="stylesheet" href="style.css?v=b00db5c86ca8">
 </head>
 <body>
 <div id="app">
@@ -66,8 +66,9 @@
       <div id="cats" class="chips" role="group" aria-label="類別"></div>
       <div class="bar">
         <strong id="count"></strong>
-        <span class="pick small"><select id="rateSel" aria-label="評價篩選"></select></span>
-        <span class="pick small"><select id="sortSel" aria-label="排序"><option value="dist">離我近</option><option value="star">星等高</option><option value="rec">高分多</option></select></span>
+        <span class="pick small"><b aria-hidden="true">價位</b><select id="priceSel" aria-label="每人價位"></select></span>
+        <span class="pick small"><b aria-hidden="true">評價</b><select id="rateSel" aria-label="評價篩選"></select></span>
+        <span class="pick small"><b aria-hidden="true">離我近</b><select id="sortSel" aria-label="排序"><option value="dist">離我近</option><option value="star">星等高</option><option value="rec">高分多</option></select></span>
       </div>
       <ol id="list"></ol>
       <p id="listFoot" class="foot"></p>
@@ -99,6 +100,8 @@
     <div id="wzMore">
       <div class="wz-sec"><h3 id="wzDeck">這桌的店</h3><button id="wzSwap" class="link" type="button">換一桌</button></div>
       <ol id="wzCards" class="cards"></ol>
+      <div class="wz-sec"><h3>每人預算</h3><small>可以選好幾個</small></div>
+      <div id="wzPrice" class="chips" role="group" aria-label="每人預算"></div>
       <div id="wzLab" class="wz-sec"><h3>不想吃的點掉</h3><small>長按是只吃那一種</small><button id="wzAll" class="link" type="button" hidden>全部都可以</button></div>
       <div id="wzKinds" class="chips wrap" role="group" aria-label="種類"></div>
       <div class="wz-sec"><h3>走多遠</h3></div>
@@ -121,6 +124,6 @@
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
-<script src="app.js?v=c59e2ea246ab"></script>
+<script src="app.js?v=b00db5c86ca8"></script>
 </body>
 </html>

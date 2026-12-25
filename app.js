@@ -82,7 +82,7 @@
   // ---------- data helpers ----------
   function cityShops() { return state.city.data.shops; }
   function filtered() {
-    return cityShops().filter(function (s) { return (state.cat === '全部' || s.cat === state.cat) && rateOk(s, state.rate); });
+    return cityShops().filter(function (s) { return (state.cat === '全部' || s.cat === state.cat) && (!state.price || s.pr === state.price) && rateOk(s, state.rate); });
   }
   // Stars come only from the comments collected here: a high comment counts 5, a low one 1, and two neutral 3-star votes are
   // added so that a handful of comments cannot reach either end. Too few comments give no stars.
@@ -116,6 +116,9 @@
     if (!s.pos && !s.neg && s.m.length) out.push(h('span', { class: 'bad', text: '被提到 ' + s.m.length + ' 次' }));
     return out;
   }
+  // Rough price per person (s.pr = place in this list), estimated from the dish and from articles, never from Google.
+  var BANDS = [null, '200 以下', '200–400', '400–600', '600–800', '800–1000', '1000–2000', '2000 以上'];
+  function price(s) { return !s.pr ? null : s.pr === 1 ? '約 200 元以下' : s.pr === 7 ? '約 2000 元以上' : '約 ' + BANDS[s.pr] + ' 元'; }
   function kindOf(s) { return s.dish || s.kd || (s.t === '其他餐廳' ? '餐廳' : s.t); }
   // A picture of the food (not of the shop), or the emoji of its type when no fitting picture is at hand.
   function pic(s, big, eager) {
@@ -311,7 +314,7 @@
   // ---------- city ----------
   function setCity(key, keepAnchor) {
     state.city = CITIES.filter(function (c) { return c.key === key; })[0] || CITIES[4];
-    state.cat = '全部'; state.rate = 'all'; setSel(null);
+    state.cat = '全部'; state.rate = 'all'; state.price = 0; setSel(null);
     $('citySel').value = state.city.key;
     var sel = $('landmark'); sel.textContent = '';
     if (gpsAvailable()) sel.appendChild(h('option', { value: 'gps', text: GPS_LABEL }));
@@ -338,8 +341,16 @@
       var n = cityShops().filter(function (s) { return rateOk(s, r[0]); }).length;
       if (r[0] === 'all' || n) rs.appendChild(h('option', { value: r[0], text: r[1] + (r[0] === 'all' ? '' : '（' + n + '）') }));
     });
-    rs.value = state.rate;
+    var ps = $('priceSel'); ps.textContent = '';
+    BANDS.forEach(function (b, i) {
+      var n = i && cityShops().filter(function (s) { return s.pr === i; }).length;
+      if (!i || n) ps.appendChild(h('option', { value: String(i), text: i ? '每人 ' + b + '（' + n + '）' : '不限價位' }));
+    });
+    rs.value = state.rate; ps.value = String(state.price);
+    face(rs, state.rate === 'all' ? '評價' : RATES.filter(function (r) { return r[0] === state.rate; })[0][1], state.rate !== 'all');
+    face(ps, state.price ? BANDS[state.price] : '價位', !!state.price);
   }
+  function face(sel, text, on) { sel.previousElementSibling.textContent = text; sel.parentNode.classList.toggle('on', !!on); }   // what the pill over a picker says
   function refilter() { state.shown = PAGE; renderFilters(); refreshMap(); renderList(); viewAround(true); }
 
   // ---------- list ----------
@@ -354,7 +365,7 @@
     if (s.loc) tags.push(h('span', { text: '在地人推' }));
     return h('li', null, [h('button', { class: 'row', type: 'button', on: { click: function () { showShop(s.id, true); } } }, [
       pic(s),
-      h('span', null, [h('h3', { text: s.n }), score.length ? h('div', { class: 'score' }, score) : null, h('div', { class: 'sub', text: [kindOf(s), s.d].filter(Boolean).join('・') }), h('div', { class: 'tags' }, tags)])
+      h('span', null, [h('h3', { text: s.n }), score.length ? h('div', { class: 'score' }, score) : null, h('div', { class: 'sub', text: [kindOf(s), s.d, price(s)].filter(Boolean).join('・') }), h('div', { class: 'tags' }, tags)])
     ])]);
   }
   function renderList() {
@@ -374,13 +385,13 @@
       list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 家還沒辦法標在地圖上（討論沒寫位置，或有多家分店）' }));
       off.forEach(function (s) { list.appendChild(row(s, null)); });
     }
-    var hid = state.rate === 'all' || state.rate === 's4' || state.rate === 'has' ? cityShops().filter(function (s) { return isLow(s) && (state.cat === '全部' || s.cat === state.cat); }) : [];
+    var hid = state.rate === 'all' || state.rate === 's4' || state.rate === 'has' ? cityShops().filter(function (s) { return isLow(s) && (state.cat === '全部' || s.cat === state.cat) && (!state.price || s.pr === state.price); }) : [];
     if (hid.length) more('另有 ' + hid.length + ' 家低分評論較多', function () { state.rate = 'low'; refilter(); });
     if (!all.length) list.appendChild(h('li', { class: 'empty', text: '這個條件目前沒有店家，換一個篩選看看' }));
     var km = 1, near = onMap.filter(function (o) { return o.d <= 1000; }).length;
     if (near < 3) { var n2 = onMap.filter(function (o) { return o.d <= 2000; }).length; if (n2 > near) { km = 2; near = n2; } }
     $('count').textContent = state.sort === 'dist' ? km + ' 公里內 ' + near + ' 家' : state.city.name + '共 ' + all.length + ' 家';
-    $('sortSel').value = state.sort;
+    $('sortSel').value = state.sort; face($('sortSel'), $('sortSel').selectedOptions[0].textContent);
     $('listFoot').textContent = '星等依這裡收集到的網友評論計算，不是 Google 的評分，至少 ' + ENOUGH + ' 則評論才會顯示。照片是同類餐點的示意圖。';
   }
 
@@ -430,6 +441,7 @@
     var d = s.x != null ? dist(state.anchor, [s.x, s.y]) : null;
     add(h('p', { class: 'dsub', text: [kindOf(s), d != null ? (s.p === 'approx' ? '約 ' : '') + fmtDist(d) : null, d != null ? walk(d) : null].filter(Boolean).join('・') }));
     add(h('p', { class: 'dsub', text: [s.d, s.addr].filter(Boolean).join(' ') || state.city.full }));
+    if (s.pr) add(h('p', { class: 'dsub', text: '每人' + price(s) + '（估計）' }));
     if (s.h) { var hn = hoursAt(s, new Date()); add(h('p', { class: 'dopen' + (hn.open ? '' : ' shut') }, [h('b', { text: hn.open ? '營業中' : '休息中' }), '　今天 ' + todayHours(s)])); }
     if (s.note) add(h('p', { class: 'note alert', text: s.note }));
     add(h('div', { class: 'acts' }, [h('a', { class: 'primary', href: gmap(s, state.city), target: '_blank', rel: 'noopener', text: '在 Google 地圖中開啟' }), h('a', { class: 'plain', href: gmap(s, state.city, true), target: '_blank', rel: 'noopener', text: '導航' })]));
@@ -512,7 +524,7 @@
   var SEATS = 12, SPIN_MS = 4600;
   // off: types tapped away; seen: shops shown on earlier tables; no: shops turned down; sure: only shops known to be open
   // now: look for shops open now; otherwise at the meal's usual hour
-  var wz = { meal: null, now: true, off: {}, more: false, range: 1500, auto: true, sure: false, deck: [], els: [], rot: 0, top: -1, busy: false, pick: null, seen: {}, no: {}, peek: false };
+  var wz = { meal: null, now: true, off: {}, pr: {}, more: false, range: 1500, auto: true, sure: false, deck: [], els: [], rot: 0, top: -1, busy: false, pick: null, seen: {}, no: {}, peek: false };
   try { wz.sure = localStorage.getItem('meishi-sure') === '1'; } catch (e) { /* private mode */ }
 
   function currentMeal() {
@@ -535,7 +547,7 @@
   }
   // ok: known to be open when you get there, and long enough to eat. unk: no hours on record, but fair to suggest for the meal.
   function pool(q, range) {
-    var t0 = q.now ? new Date() : later(q.meal).t, out = { ok: [], unk: [], types: {} }, tm = minOf(t0), early = tm >= 300 && tm < 780;
+    var t0 = q.now ? new Date() : later(q.meal).t, out = { ok: [], unk: [], types: {}, bands: {} }, budget = q.pr && Object.keys(q.pr).length, tm = minOf(t0), early = tm >= 300 && tm < 780;
     range = range || q.range;
     CITIES.forEach(function (c) {
       c.data.shops.forEach(function (s) {
@@ -549,6 +561,8 @@
         var yes = hi && ((hi.open && hi.left >= need) || (!hi.open && hi.wait != null && hi.wait <= 20 && hi.span >= need));
         if (!yes && (hi || (q.meal.guess || q.meal.kinds).indexOf(k) < 0)) return;
         if (!yes && k === '早餐店' && !early) return;   // hours unknown: breakfast shops are mostly closed by the afternoon
+        if (s.pr && !q.off[k]) out.bands[s.pr] = 1;
+        if (budget && !q.pr[s.pr]) return;
         out.types[k] = (out.types[k] || 0) + 1;   // counted even when tapped away, so its chip stays
         if (!q.off[k]) (yes ? out.ok : out.unk).push({ s: s, c: c, d: d, tr: tr, hi: hi, k: k });
       });
@@ -633,7 +647,7 @@
     wzPlace(); wzNote(); wzCards();
   }
   function wzPlace() {
-    var n = wz.els.length, step = 2 * Math.PI / Math.max(n, 1), R = $('wzStage').offsetWidth * (n > 1 ? 0.374 : 0), best = -1, bd = 9;
+    var n = wz.els.length, step = 2 * Math.PI / Math.max(n, 1), R = $('wzStage').offsetWidth * 0.374, best = -1, bd = 9;
     wz.els.forEach(function (el, i) {
       var a = wz.rot * Math.PI / 180 + i * step, d = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), near = Math.max(0, 1 - d / step);
       if (d < bd) { bd = d; best = i; }
@@ -660,12 +674,12 @@
       return;
     }
     p.appendChild(h('span', { text: sure === n ? '桌上 ' + n + ' 家都確定' + when + '有開' : sure ? '桌上 ' + n + ' 家，' + sure + ' 家確定' + when + '有開' : '桌上 ' + n + ' 家都還沒有營業時間資料' }));
-    if (n < 10 && (wz.sure || wz.range < 10000 || Object.keys(wz.off).length)) p.appendChild(h('span', null, ['選擇有點少，', h('button', { type: 'button', class: 'link', text: '多加幾家', on: { click: wzWiden } })]));
+    if (n < 10 && (wz.sure || wz.range < 10000 || Object.keys(wz.off).length || Object.keys(wz.pr).length)) p.appendChild(h('span', null, ['選擇有點少，', h('button', { type: 'button', class: 'link', text: '多加幾家', on: { click: wzWiden } })]));
     else p.appendChild(h('span', { text: sure === n ? '點盤子可以先看是什麼' : '有「?」的轉到要先查一下，點盤子可以先看' }));
   }
   function wzWiden() {
     if (wz.busy) return;
-    if (wz.sure) wzSure(false); else if (wz.range < 10000) { wz.auto = false; wz.range = RANGES[wz.range < 4000 ? 1 : 2][0]; } else wz.off = {};
+    if (wz.sure) wzSure(false); else if (wz.range < 10000) { wz.auto = false; wz.range = RANGES[wz.range < 4000 ? 1 : 2][0]; } else if (Object.keys(wz.off).length) wz.off = {}; else wz.pr = {};
     wz.seen = {}; wzRender();
   }
   function wzSure(on) { wz.sure = on; try { localStorage.setItem('meishi-sure', on ? '1' : '0'); } catch (e) { /* private mode */ } }
@@ -674,7 +688,7 @@
     $('wzDeck').textContent = '桌上的 ' + wz.deck.length + ' 家'; $('wzSwap').hidden = wz.total <= wz.deck.length; $('wzDeck').parentNode.hidden = !wz.deck.length;
     wz.deck.forEach(function (o) {
       box.appendChild(h('li', null, [
-        h('button', { type: 'button', class: 'open-shop', 'aria-label': '看 ' + o.s.n, on: { click: function () { wzShop(o); } } }, [pic(o.s), h('strong', { text: o.s.n }), h('small', { text: kindOf(o.s) }), h('small', { text: fmtDist(o.d) + '・' + o.tr.how + ' ' + o.tr.min + ' 分' }), h('small', { class: o.hi ? 'open' : 'ask', text: wzTime(o) })]),
+        h('button', { type: 'button', class: 'open-shop', 'aria-label': '看 ' + o.s.n, on: { click: function () { wzShop(o); } } }, [pic(o.s), h('strong', { text: o.s.n }), h('small', { text: kindOf(o.s) }), o.s.pr ? h('small', { text: price(o.s) }) : null, h('small', { text: fmtDist(o.d) + '・' + o.tr.how + ' ' + o.tr.min + ' 分' }), h('small', { class: o.hi ? 'open' : 'ask', text: wzTime(o) })]),
         h('button', { type: 'button', class: 'round x', 'aria-label': '不要 ' + o.s.n, on: { click: function () { if (!wz.busy) wzOut(o); } } }, [icon('x')])
       ]));
     });
@@ -747,6 +761,7 @@
     fact(o.tr.how === '步行' ? '🚶' : '🛵', [o.tr.how + '約 ' + o.tr.min + ' 分，' + (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d)]);
     if (!o.hi) fact('🕐', [h('span', { class: 'ask', text: '還沒有這家的營業時間，出發前先看一下 Google 地圖。' })]);
     else fact('🕐', [(o.hi.open ? (wz.now ? '到的時候有開，' : later(wz.meal).label + ' 有開，') + '營業到 ' + o.hi.close : o.hi.opens + ' 開門，營業到 ' + o.hi.close), h('small', { text: '來自 ' + hoursSource(s) + '，可能已變動' })]);
+    if (s.pr) fact('💰', ['每人' + price(s) + '（估計）']);
     if (score.length) fact('⭐', [h('div', { class: 'score' }, score)]);
     if (s.top) fact('💬', ['大家常提到 ' + s.top.slice(0, 3).map(function (t) { return t[0]; }).join('、')]);
     box.appendChild(list);
@@ -789,11 +804,19 @@
     RANGES.forEach(function (r) {
       rb.appendChild(h('button', { type: 'button', 'aria-pressed': r[0] === wz.range ? 'true' : 'false', on: { click: function () { wz.range = r[0]; wz.auto = false; wz.seen = {}; wzRender(); } } }, [r[1]]));
     });
-    wzDeal(); wzChips();
+    wzDeal(); wzPrice(); wzChips();
     $('wzSure').checked = wz.sure;
     $('wzSureNote').textContent = '附近確定有開的有 ' + wz.pool.ok.length + ' 家，另有 ' + wz.pool.unk.length + ' 家沒有營業時間資料';
   }
   // Only types with a shop in range get a chip. Folded, they take two rows; 更多 opens the full list.
+  // Budget per person: nothing chosen means any price, and several bands can be chosen together.
+  function wzPrice() {
+    var box = $('wzPrice'), x = box.scrollLeft, any = !Object.keys(wz.pr).length; box.textContent = '';
+    function chip(text, on, fn) { box.appendChild(h('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', text: text, on: { click: function () { if (wz.busy) return; fn(); wz.auto = true; wz.seen = {}; wzRender(); } } })); }
+    chip('不限', any, function () { wz.pr = {}; });
+    BANDS.forEach(function (b, i) { if (i && (wz.pool.bands[i] || wz.pr[i])) chip(b, !!wz.pr[i], function () { if (wz.pr[i]) delete wz.pr[i]; else wz.pr[i] = 1; }); });
+    box.scrollLeft = x;
+  }
   function wzChips() {
     var kb = $('wzKinds'), types = wz.pool.types, list = TYPES.filter(function (t) { return types[t]; });
     kb.textContent = ''; $('wzLab').hidden = !list.length;
@@ -891,6 +914,7 @@
       '地圖上黃色外框是網友推薦的店，紅色外框是低分較多的店，灰色外框是還沒有評論的店。']);
     sec('圓桌怎麼轉', ['先放確定來得及吃的店：你到的時候還開著至少 40 分鐘，火鍋、燒肉、牛排和吃到飽算 60 分鐘。不到 12 家時，用附近沒有營業時間資料的店補滿，盤子上會有「?」，被轉到的機會也只有一半。',
       '目前 ' + hrs + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動。']);
+    sec('價位怎麼來的', ['每人價位是依餐點種類和公開報導估的大概範圍，不是店家公告的價格，也不是 Google 的資料。看不出賣什麼的店沒有價位，選了預算就不會出現。']);
     sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。']);
     var ul = h('ul'), det = h('details', { class: 'credits' }, [h('summary', { text: '照片出處' }), ul]);
     sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍，都裁切、縮小過。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
@@ -929,6 +953,7 @@
     });
     $('hereBtn').addEventListener('click', function () { var c = map.getCenter(); state.sort = 'dist'; setAnchor([c.lng, c.lat], '自訂位置', false); if (!$('detailView').hidden) back(); $('listView').scrollTop = 0; });
     $('rateSel').addEventListener('change', function () { state.rate = $('rateSel').value; refilter(); });
+    $('priceSel').addEventListener('change', function () { state.price = +$('priceSel').value; refilter(); });
     $('sortSel').addEventListener('change', function () { state.sort = $('sortSel').value; state.shown = PAGE; renderList(); });
     $('grip').addEventListener('click', function () { setSheet(state.sheet === 'mid' ? 'big' : state.sheet === 'big' ? 'small' : 'mid'); });
     dragSheet();
