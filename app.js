@@ -968,7 +968,7 @@
     sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。']);
     if (GKEY) sec('Google 的資料', [h('p', null, ['店家的實拍照片、Google 星等、評論總數和評論總結由 Google 地圖提供，點開店家時才向 Google 讀取，這裡不儲存。使用時適用 ', h('a', { href: 'https://maps.google.com/help/terms_maps/', target: '_blank', rel: 'noopener', text: 'Google 地圖服務條款' }), ' 和 ', h('a', { href: 'https://policies.google.com/privacy?hl=zh-TW', target: '_blank', rel: 'noopener', text: 'Google 隱私權政策' }), '。'])]);
     var ul = h('ul'), det = h('details', { class: 'credits' }, [h('summary', { text: '照片出處' }), ul]);
-    sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍，都裁切、縮小過。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
+    sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍。它們是 Flickr 攝影者用創用 CC 授權分享的作品，這裡都裁切、縮小過，並沿用原本的授權。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
     det.addEventListener('toggle', function () {
       if (!det.open || ul.firstChild) return;
       loadCredits().then(function (c) { Object.keys(c).forEach(function (k) { var p = c[k]; ul.appendChild(h('li', null, [h('a', { href: p[1], target: '_blank', rel: 'noopener', text: p[2] || '照片' }), '，' + p[0] + '，', h('a', { href: p[4], target: '_blank', rel: 'noopener', text: p[3] })])); }); });
