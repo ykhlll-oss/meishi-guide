@@ -1,4 +1,5 @@
-/* 美食指南：在地人推薦地圖。資料在 shops.json，底圖在 tiles/*.json（PMTiles 向量圖磚以 base64 存放，載入記憶體後由 MapLibre 繪製）。 */
+/* 巷口轉轉：在地人推薦的美食地圖，加上「今天吃什麼」圓桌。
+   資料在 shops.json，照片在 p/（示意圖，出處在 photos.json），底圖是 tiles/*.pmtiles 向量圖磚，由 MapLibre 繪製。 */
 (function () {
   'use strict';
 
@@ -11,11 +12,14 @@
     { key: 'kaohsiung', name: '高雄', full: '高雄市', tiles: 'kaohsiung', lm: [['高雄車站', 120.30402, 22.63944], ['美麗島站', 120.302, 22.6314], ['六合夜市', 120.29981, 22.63231], ['駁二（鹽埕）', 120.28161, 22.61952], ['瑞豐夜市', 120.29936, 22.66624], ['高鐵左營站', 120.30781, 22.68712], ['鳳山車站', 120.35667, 22.63159], ['旗津輪渡站', 120.26975, 22.61391]] }
   ];
   var TILESETS = { ov: [5, 9], north: [10, 14], taichung: [10, 14], tainan: [10, 14], kaohsiung: [10, 14] };
-  var CATS = ['全部', '飯類', '麵食', '湯與羹', '小吃', '早餐', '火鍋燒肉', '餐廳', '甜點飲料', '夜市'];
+  var CATS = [['全部', ''], ['飯類', '🍚'], ['麵食', '🍜'], ['湯與羹', '🥣'], ['小吃', '🍢'], ['早餐', '🍳'], ['火鍋燒肉', '🍲'], ['餐廳', '🍽️'], ['甜點飲料', '🍧'], ['夜市', '🏮']];
+  // Every shop carries a finer type (s.t, set by kinds/fine.py): its emoji on the map and wherever there is no picture.
+  var EMO = { '早餐店': '🍳', '便當': '🍱', '滷肉飯': '🍚', '雞肉飯': '🍚', '飯類': '🍛', '麵、米粉': '🍜', '牛肉麵': '🍜', '拉麵': '🍜', '水餃湯包': '🥟', '粥與湯': '🥣', '小吃': '🍢', '炸雞滷味': '🍗', '鵝鴨羊肉': '🦆', '火鍋': '🍲', '燒肉串燒': '🍖', '牛排鐵板': '🥩',
+    '日式': '🍣', '韓式': '🌶️', '南洋咖哩': '🍛', '港式': '🥡', '西式': '🍝', '中菜熱炒': '🥘', '海鮮': '🦐', '素食': '🥬', '吃到飽': '🍽️', '其他餐廳': '🍴', '夜市': '🏮', '咖啡廳': '☕', '甜點麵包': '🍰', '冰與豆花': '🍧', '飲料': '🧋', '酒吧': '🍺' };
   // Comment filters: what the collected comments say about a shop.
-  var RATES = [['all', '全部'], ['s4', '4 星以上'], ['has', '有評論'], ['neg', '有低分評論'], ['low', '低分店']];
+  var RATES = [['all', '全部評價'], ['s4', '4 星以上'], ['has', '有評論'], ['neg', '有低分評論'], ['low', '低分店']];
   var POST = '網友分享文'; // an ordinary user's own post, as opposed to a news report relaying a thread
-  var PAGE = 80, ENOUGH = 5; // fewer comments than ENOUGH give no stars and no verdict
+  var PAGE = 40, ENOUGH = 5; // fewer comments than ENOUGH give no stars and no verdict
   var LS_KEY = 'meishi-guide-v1';
 
   var $ = function (id) { return document.getElementById(id); };
@@ -30,29 +34,36 @@
     (kids || []).forEach(function (c) { if (c != null && c !== false) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
     return el;
   }
+  var ICON = { x: 'M6 6l12 12M18 6L6 18', back: 'M14.5 5.5L8 12l6.5 6.5' };
+  function icon(k) { var s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.appendChild(svg('path', { d: ICON[k] })); return s; }
+  function svg(tag, attrs) {
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function still() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 
-  var state = { data: null, city: null, cat: '全部', rate: 'all', shown: PAGE, sort: 'dist', anchor: null, anchorLabel: '', sel: null, sheet: 'mid' };
+  var state = { data: null, city: null, cat: '全部', rate: 'all', shown: PAGE, sort: 'dist', anchor: null, anchorLabel: '', sel: null, sheet: 'mid', scroll: 0 };
   var map = null, meMarker = null, protocol = null, loadedTiles = {}, mapReady = false;
-  // SITE: served as an ordinary website (not embedded), where binary files and GPS are available.
-  var SITE = document.documentElement.getAttribute('data-site') === '1';
   var VER = document.documentElement.getAttribute('data-v') || '';
   var GPS_LABEL = '目前位置', gps = { busy: false, last: 0, ok: false };
+
+  // Open layers (shop page, wheel, about), newest last, so the phone's back gesture closes them one at a time.
+  var layers = [];
+  function open(close) { layers.push(close); try { history.pushState({ n: layers.length }, ''); } catch (e) { /* still closes with its button */ } }
+  function back() { if (!layers.length) return; if (history.state && history.state.n) history.back(); else layers.pop()(); }
+  window.addEventListener('popstate', function () { var c = layers.pop(); if (c) c(); });
 
   function saved() { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function save() {
     try { localStorage.setItem(LS_KEY, JSON.stringify({ city: state.city.key, anchor: state.anchor, label: state.anchorLabel })); } catch (e) { /* storage may be unavailable */ }
   }
 
-  function dark() {
-    var t = document.documentElement.getAttribute('data-theme');
-    if (t === 'dark') return true;
-    if (t === 'light') return false;
-    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  }
+  function dark() { return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); }
   function palette() {
     return dark()
-      ? { land: '#1a211f', water: '#10303d', green: '#1f3128', edu: '#222a2b', road: '#3a4541', casing: '#242c29', mw: '#7a6527', pr: '#57503a', rail: '#59625e', bound: '#5d6a64', label: '#aab6b0', place: '#d5ddd8', halo: '#1a211f', pin: '#ff5a6e', pinInk: '#1a0a0d', pinStroke: '#1a211f', shopLabel: '#f0f4f1', low: '#93a19b' }
-      : { land: '#eef0ea', water: '#b5d5e3', green: '#d2e5c4', edu: '#e8e6da', road: '#ffffff', casing: '#cdd2cc', mw: '#f2cf72', pr: '#fbe7ae', rail: '#a3aaa6', bound: '#93a09a', label: '#55615b', place: '#2c3a35', halo: '#ffffff', pin: '#d5233b', pinInk: '#ffffff', pinStroke: '#ffffff', shopLabel: '#17231f', low: '#66736d' };
+      ? { land: '#171513', water: '#1c2c35', green: '#1d231a', edu: '#201d1a', road: '#373129', casing: '#1f1c18', mw: '#5e4d2b', pr: '#483e31', rail: '#4f4841', bound: '#5a534c', label: '#a59b90', place: '#ddd4c9', halo: '#171513', shop: '#fbf6ef', chip: '#28231f', ring: '#5b5249', hot: '#ffb627', low: '#ff8a73' }
+      : { land: '#f1efec', water: '#c2dbe7', green: '#dce8cf', edu: '#ebe7e0', road: '#ffffff', casing: '#d8d3cb', mw: '#f3d48a', pr: '#fbeac2', rail: '#b1aaa2', bound: '#a39b92', label: '#6a625a', place: '#3b342d', halo: '#ffffff', shop: '#221c17', chip: '#ffffff', ring: '#cbc3b9', hot: '#f0a000', low: '#c8452f' };
   }
 
   function dist(a, b) {
@@ -92,17 +103,43 @@
   function starBar(v) {
     return h('span', { class: 'stars', role: 'img', 'aria-label': v.toFixed(1) + ' 顆星，滿分 5 顆' }, [h('span', { class: 'on', style: 'width:' + (v / 5 * 100).toFixed(1) + '%', text: '★★★★★' }), h('span', { class: 'off', text: '★★★★★' })]);
   }
-  function platforms(s) {
-    var arts = state.city.data.articles, seen = [];
+  function platforms(s, city) {
+    var arts = city.data.articles, seen = [];
     s.m.forEach(function (m) { var p = arts[m.a].pf; if (seen.indexOf(p) < 0) seen.push(p); });
     return seen;
   }
+  function scoreLine(s) {
+    var v = stars(s), out = [];
+    if (v != null) out.push(h('b', { class: 'num', text: v.toFixed(1) }), starBar(v));
+    if (s.pos) out.push(h('span', { class: 'good', text: '高分 ' + s.pos }));
+    if (s.neg) out.push(h('span', { class: 'low', text: '低分 ' + s.neg }));
+    if (!s.pos && !s.neg && s.m.length) out.push(h('span', { class: 'bad', text: '被提到 ' + s.m.length + ' 次' }));
+    return out;
+  }
+  function kindOf(s) { return s.dish || s.kd || (s.t === '其他餐廳' ? '餐廳' : s.t); }
+  // A picture of the food (not of the shop), or the emoji of its type when no fitting picture is at hand.
+  function pic(s, big, eager) {
+    var el = h('span', { class: s.ph ? 'ph' : 'ph em', 'aria-hidden': 'true' });
+    if (!s.ph) { el.textContent = EMO[s.t] || '🍴'; return el; }
+    var img = h('img', { alt: '', decoding: 'async', loading: eager ? null : 'lazy', src: 'p/' + s.ph + (big ? '.l' : '.s') + '.webp' });
+    img.addEventListener('error', function () { el.className = 'ph em'; el.textContent = EMO[s.t] || '🍴'; });
+    el.appendChild(img); return el;
+  }
+  // Who took the pictures. Fetched when a shop page or the about page first needs it.
+  var credits = null;
+  function loadCredits() { return credits || (credits = fetch('photos.json' + (VER ? '?v=' + VER : '')).then(function (r) { return r.json(); }).catch(function () { credits = null; return {}; })); }
+  function caption(s) {
+    if (!s.ph) return null;
+    var by = h('a', { target: '_blank', rel: 'noopener' });
+    loadCredits().then(function (c) { var p = c[s.ph]; if (p) { by.href = p[1]; by.textContent = '攝影 ' + p[0] + '・' + p[3]; } });
+    return h('div', { class: 'cap' }, [h('span', { text: '示意圖：' + s.pl }), by]);
+  }
+  function gmap(s, city, dir) {
+    var q = encodeURIComponent(s.n + ' ' + city.full + (s.d ? ' ' + s.d : '') + (s.addr ? ' ' + s.addr : ''));
+    return dir ? 'https://www.google.com/maps/dir/?api=1&destination=' + q : 'https://www.google.com/maps/search/?api=1&query=' + q;
+  }
 
   // ---------- map ----------
-  function BufSource(key, buf) { this.key = key; this.buf = buf; }
-  BufSource.prototype.getKey = function () { return this.key; };
-  BufSource.prototype.getBytes = function (offset, length) { return Promise.resolve({ data: this.buf.slice(offset, offset + length) }); };
-
   function baseLayers(src, P) {
     var z = TILESETS[src], lo = src === 'ov';
     var range = lo ? { maxzoom: 10 } : { minzoom: 10 };
@@ -145,28 +182,14 @@
     return out;
   }
 
-  // Binary files (map tiles, label glyphs) are shipped as base64 inside JSON, because the host only serves text types to the page.
-  function fetchBin(url) {
-    if (SITE) return fetch(url.replace(/\.json$/, '.pbf')).then(function (r) { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); });
-    return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error(url + ' ' + r.status);
-      return r.json();
-    }).then(function (j) {
-      var bin = atob(j.d), n = bin.length, u = new Uint8Array(n);
-      for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i);
-      return u.buffer;
-    });
-  }
-
+  function fetchBin(url) { return fetch(url).then(function (r) { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); }); }
   function loadTiles(name) {
     if (loadedTiles[name]) return loadedTiles[name];
-    // On a website the tile archive is read piece by piece (range requests); embedded, the whole archive is loaded once.
-    var ready = SITE ? (function () { var p = new pmtiles.PMTiles('tiles/' + name + '.pmtiles'); protocol.add(p); return p.getHeader().then(function () { return 'tiles/' + name + '.pmtiles'; }); })()
-      : fetchBin('tiles/' + name + '.json').then(function (buf) { protocol.add(new pmtiles.PMTiles(new BufSource(name, buf))); return name; });
-    loadedTiles[name] = ready.then(function (key) {
+    var p = new pmtiles.PMTiles('tiles/' + name + '.pmtiles'); protocol.add(p);   // read piece by piece with range requests
+    loadedTiles[name] = p.getHeader().then(function () {
       var z = TILESETS[name];
-      map.addSource(name, { type: 'vector', tiles: ['pmtiles://' + key + '/{z}/{x}/{y}'], minzoom: z[0], maxzoom: z[1] });
-      baseLayers(name, palette()).forEach(function (l) { map.addLayer(l, 'shop-approx'); });
+      map.addSource(name, { type: 'vector', tiles: ['pmtiles://tiles/' + name + '.pmtiles/{z}/{x}/{y}'], minzoom: z[0], maxzoom: z[1] });
+      baseLayers(name, palette()).forEach(function (l) { map.addLayer(l, 'shop-dot'); });
       return true;
     });
     return loadedTiles[name];
@@ -176,24 +199,34 @@
     return {
       type: 'FeatureCollection',
       features: filtered().filter(function (s) { return s.x != null; }).map(function (s) {
-        var v = stars(s), k = !s.m.length ? 'none' : s.neg > s.pos ? 'low' : 'good';
-        return { type: 'Feature', geometry: { type: 'Point', coordinates: [s.x, s.y] }, properties: { id: s.id, n: s.n, pos: s.pos, k: k, w: s.pos + s.neg, lab: v == null ? '' : v.toFixed(1), ap: s.p === 'approx' ? 1 : 0 } };
+        var v = stars(s), k = !s.m.length ? 'n' : s.neg > s.pos ? 'l' : 'h';
+        return { type: 'Feature', geometry: { type: 'Point', coordinates: [s.x, s.y] }, properties: { id: s.id, n: s.n, k: k, e: k + '-' + s.t, w: s.pos + s.neg + (s.m.length ? 1 : 0), lab: v == null ? '' : v.toFixed(1) } };
       })
     };
+  }
+  // The marker: the food's emoji in a small round badge. The ring tells recommended, low-rated and not yet commented apart.
+  function badge(emoji, fill, ring) {
+    var k = 2, d = 36 * k, c = document.createElement('canvas'); c.width = c.height = d;
+    var g = c.getContext('2d'); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 3 * k; g.shadowOffsetY = k;
+    g.beginPath(); g.arc(d / 2, d / 2, 14.5 * k, 0, 7); g.fillStyle = fill; g.fill(); g.shadowColor = 'transparent';
+    g.lineWidth = 1.7 * k; g.strokeStyle = ring; g.stroke();
+    g.font = 16.5 * k + 'px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(emoji, d / 2, d / 2 + 1.2 * k);
+    return g.getImageData(0, 0, d, d);
   }
 
   function initMap() {
     if (!window.maplibregl || !window.pmtiles) { $('mapMsg').textContent = '地圖元件沒有載入成功，下方清單仍可使用'; return; }
-    var P = palette();
-    var glyphs = fetchBin('glyph0.json').catch(function () { return new ArrayBuffer(0); });
-    maplibregl.addProtocol('glyph', function (params) {
-      return /\/0-255(\.pbf)?$/.test(params.url) ? glyphs.then(function (b) { return { data: b.slice(0) }; }) : Promise.resolve({ data: new ArrayBuffer(0) });
-    });
-    protocol = new pmtiles.Protocol();
-    maplibregl.addProtocol('pmtiles', protocol.tile);
-    var base = ['interpolate', ['linear'], ['get', 'w'], 0, 5, 1, 7.5, 2, 11, 10, 14, 25, 17];
-    function rad(extra) { return ['interpolate', ['linear'], ['zoom'], 10, ['+', extra, ['*', 0.55, base]], 14, ['+', extra, base], 17, ['+', extra, ['*', 1.25, base]]]; }
-    var radius = rad(0);
+    var P = palette(), font = ['Noto Sans Regular'];
+    if (!protocol) {
+      var glyphs = fetchBin('glyph0.pbf').catch(function () { return new ArrayBuffer(0); });
+      maplibregl.addProtocol('glyph', function (params) {
+        return /\/0-255(\.pbf)?$/.test(params.url) ? glyphs.then(function (b) { return { data: b.slice(0) }; }) : Promise.resolve({ data: new ArrayBuffer(0) });
+      });
+      protocol = new pmtiles.Protocol();
+      maplibregl.addProtocol('pmtiles', protocol.tile);
+    }
+    var mark = { 'icon-image': ['get', 'e'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.62, 13, 0.82, 15.5, 1] };
+    var name = ['format', ['get', 'n'], {}, ['case', ['==', ['get', 'lab'], ''], '', ['concat', '  ', ['get', 'lab']]], { 'text-color': P.hot }];
     try {
       map = new maplibregl.Map({
         container: 'map', attributionControl: false, dragRotate: false, pitchWithRotate: false, minZoom: 6, maxZoom: 18.4,
@@ -204,36 +237,42 @@
           sources: { shops: { type: 'geojson', data: shopFeatures() } },
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': P.land } },
-            { id: 'shop-approx', type: 'circle', source: 'shops', filter: ['==', ['get', 'ap'], 1], paint: { 'circle-radius': rad(5), 'circle-color': P.pin, 'circle-opacity': 0.18 } },
-            { id: 'shop-circle', type: 'circle', source: 'shops', layout: { 'circle-sort-key': ['get', 'w'] }, paint: { 'circle-radius': radius, 'circle-color': ['match', ['get', 'k'], 'none', P.halo, 'low', P.low, P.pin], 'circle-stroke-color': ['match', ['get', 'k'], 'none', P.pin, P.pinStroke], 'circle-stroke-width': ['match', ['get', 'k'], 'none', 2.4, 1.6], 'circle-opacity': ['case', ['==', ['get', 'ap'], 1], 0.6, 0.95] } },
-            { id: 'shop-sel', type: 'circle', source: 'shops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': rad(5), 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': P.shopLabel, 'circle-stroke-width': 2.5 } },
-            { id: 'shop-count', type: 'symbol', source: 'shops', minzoom: 12, layout: { 'text-field': ['get', 'lab'], 'text-font': ['Noto Sans Regular'], 'text-size': 10.5, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': P.pinInk } },
-            { id: 'shop-name', type: 'symbol', source: 'shops', minzoom: 14, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true, 'symbol-sort-key': ['-', 0, ['get', 'w']], 'text-max-width': 8 }, paint: { 'text-color': P.shopLabel, 'text-halo-color': P.halo, 'text-halo-width': 1.6 } }
+            { id: 'shop-dot', type: 'circle', source: 'shops', layout: { 'circle-sort-key': ['get', 'w'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 14, 4.2, 17, 6], 'circle-color': ['match', ['get', 'k'], 'h', P.hot, 'l', P.low, P.label], 'circle-stroke-color': P.halo, 'circle-stroke-width': 1 } },
+            { id: 'shop-emoji', type: 'symbol', source: 'shops', layout: Object.assign({ 'symbol-sort-key': ['-', 0, ['get', 'w']], 'icon-padding': 1, 'text-field': ['step', ['zoom'], '', 14.4, name], 'text-font': font, 'text-size': 12, 'text-offset': [0, 1.45], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 8 }, mark), paint: { 'text-color': P.shop, 'text-halo-color': P.halo, 'text-halo-width': 1.6 } },
+            { id: 'shop-ring', type: 'circle', source: 'shops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 23, 'circle-color': P.hot, 'circle-stroke-color': P.halo, 'circle-stroke-width': 2 } },
+            { id: 'shop-sel', type: 'symbol', source: 'shops', filter: ['==', ['get', 'id'], ''], layout: { 'icon-image': ['get', 'e'], 'icon-size': 1.18, 'icon-allow-overlap': true, 'text-field': name, 'text-font': font, 'text-size': 13.5, 'text-offset': [0, 1.9], 'text-anchor': 'top', 'text-allow-overlap': true, 'text-max-width': 9 }, paint: { 'text-color': P.shop, 'text-halo-color': P.halo, 'text-halo-width': 2 } }
           ]
         }
       });
     } catch (e) { console.error('map init failed', e && e.message); $('mapMsg').textContent = '這個裝置無法顯示地圖，下方清單仍可使用'; map = null; return; }
+    var m0 = map;
+    map.on('styleimagemissing', function (e) {
+      var i = e.id.indexOf('-'), k = e.id.slice(0, i), t = e.id.slice(i + 1);
+      if (EMO[t] && !m0.hasImage(e.id)) m0.addImage(e.id, badge(EMO[t], P.chip, k === 'h' ? P.hot : k === 'l' ? P.low : P.ring), { pixelRatio: 2 });
+    });
     map.touchZoomRotate.disableRotation();
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     var el = h('div', { class: 'me', title: '我的位置，可拖曳' });
     meMarker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(state.anchor).addTo(map);
     meMarker.on('dragend', function () { var p = meMarker.getLngLat(); setAnchor([p.lng, p.lat], '自訂位置', false); });
     map.on('load', function () {
+      if (map !== m0) return;
       mapReady = true;
       Promise.all([loadTiles('ov'), loadTiles(state.city.tiles)]).then(function () { $('mapMsg').hidden = true; }).catch(function () { $('mapMsg').textContent = '底圖沒有載入成功，店家位置仍可查看'; });
     });
+    // After moving the map away by hand, offer to list what is around the new middle.
+    map.on('dragend', function () { var c = map.getCenter(); $('hereBtn').hidden = dist(state.anchor, [c.lng, c.lat]) < 350; });
     map.on('click', function (e) {
-      var b = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
-      var f = map.queryRenderedFeatures(b, { layers: ['shop-circle'] });
+      var b = [[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]];
+      var f = map.queryRenderedFeatures(b, { layers: ['shop-emoji', 'shop-dot'] });
       if (!f.length) return;
       f.sort(function (a, c) {
         var pa = map.project(a.geometry.coordinates), pc = map.project(c.geometry.coordinates);
         return Math.hypot(pa.x - e.point.x, pa.y - e.point.y) - Math.hypot(pc.x - e.point.x, pc.y - e.point.y);
       });
-      openDetail(f[0].properties.id, false);
+      showShop(f[0].properties.id, false);
     });
-    if (window.ResizeObserver) new ResizeObserver(function () { if (map) map.resize(); }).observe($('mapWrap'));
   }
+  if (window.ResizeObserver) new ResizeObserver(function () { if (map) map.resize(); }).observe($('mapWrap'));
 
   function refreshMap() {
     if (!map) return;
@@ -243,44 +282,42 @@
   }
   function setSel(id) {
     state.sel = id;
-    if (map && map.getLayer('shop-sel')) map.setFilter('shop-sel', ['==', ['get', 'id'], id || '']);
+    if (map && map.getLayer('shop-sel')) ['shop-ring', 'shop-sel'].forEach(function (l) { map.setFilter(l, ['==', ['get', 'id'], id || '']); });
   }
 
   // Show the anchor together with the nearest few pinned shops, so the first view is never an empty map.
   function viewAround(animate) {
     if (!map) return;
     var near = filtered().filter(function (s) { return s.x != null; }).map(function (s) { return { s: s, d: dist(state.anchor, [s.x, s.y]) }; })
-      .sort(function (a, b) { return a.d - b.d; }).filter(function (o, i) { return i < 3 || (i < 7 && o.d < 2500); }).filter(function (o) { return o.d < 15000; });
+      .sort(function (a, b) { return a.d - b.d; }).filter(function (o, i) { return i < 3 || (i < 9 && o.d < 2500); }).filter(function (o) { return o.d < 15000; });
     if (!near.length) { map.jumpTo({ center: state.anchor, zoom: 14 }); return; }
     var b = new maplibregl.LngLatBounds(state.anchor, state.anchor);
     near.forEach(function (o) { b.extend([o.s.x, o.s.y]); });
-    map.fitBounds(b, { padding: { top: 50, bottom: 50, left: 45, right: 60 }, maxZoom: 15.2, duration: animate ? 600 : 0 });
+    map.fitBounds(b, { padding: { top: 34, bottom: 46, left: 34, right: 34 }, maxZoom: 15.4, duration: animate ? 600 : 0 });
   }
 
   // ---------- anchor ("我的位置") ----------
   function setAnchor(ll, label, fly) {
-    state.anchor = [ll[0], ll[1]]; state.anchorLabel = label;
+    state.anchor = [ll[0], ll[1]]; state.anchorLabel = label; $('hereBtn').hidden = true;
     if (meMarker) meMarker.setLngLat(state.anchor);
     if (fly) viewAround(true);
     var sel = $('landmark'), found = false;
     Array.prototype.forEach.call(sel.options, function (o) { if (o.textContent === label) { sel.value = o.value; found = true; } });
-    if (!found && label === GPS_LABEL && sel.querySelector('option[value="gps"]')) { sel.value = 'gps'; found = true; }
     if (!found) sel.value = 'custom';
-    $('whereNote').textContent = found ? '附近' : '（藍色圓點，可拖曳）';
-    save(); renderList();
+    $('gpsBtn').classList.toggle('on', label === GPS_LABEL);
+    save(); renderList(); renderHero();
   }
 
   // ---------- city ----------
   function setCity(key, keepAnchor) {
     state.city = CITIES.filter(function (c) { return c.key === key; })[0] || CITIES[4];
-    state.city.data = state.data.cities.filter(function (c) { return c.key === state.city.key; })[0];
     state.cat = '全部'; state.rate = 'all'; setSel(null);
-    Array.prototype.forEach.call($('cities').children, function (b) { b.setAttribute('aria-pressed', b.dataset.key === state.city.key ? 'true' : 'false'); });
+    $('citySel').value = state.city.key;
     var sel = $('landmark'); sel.textContent = '';
-    if (gpsAvailable()) sel.appendChild(h('option', { value: 'gps', text: '目前位置（GPS）' }));
+    if (gpsAvailable()) sel.appendChild(h('option', { value: 'gps', text: GPS_LABEL }));
     state.city.lm.forEach(function (l, i) { sel.appendChild(h('option', { value: String(i), text: l[0] })); });
-    sel.appendChild(h('option', { value: 'custom', text: '地圖上的自訂位置' }));
-    renderCats(); showList();
+    sel.appendChild(h('option', { value: 'custom', text: '地圖上選的位置' }));
+    renderFilters();
     if (!keepAnchor) { var l = state.city.lm[0]; state.anchor = [l[1], l[2]]; state.anchorLabel = l[0]; }
     if (map) {
       viewAround(false);
@@ -289,54 +326,35 @@
     refreshMap();
     setAnchor(state.anchor, state.anchorLabel, false);
   }
-
-  function renderCities() {
-    var box = $('cities');
-    CITIES.forEach(function (c) {
-      var n = state.data.cities.filter(function (d) { return d.key === c.key; })[0].shops.length;
-      box.appendChild(h('button', { type: 'button', 'data-key': c.key, 'aria-pressed': 'false', on: { click: function () { setCity(c.key, false); } } }, [c.name, h('small', { text: String(n) })]));
-    });
-  }
-  function renderCats() {
+  function renderFilters() {
     var box = $('cats'); box.textContent = '';
     var counts = {}; cityShops().forEach(function (s) { counts[s.cat] = (counts[s.cat] || 0) + 1; });
     CATS.forEach(function (c) {
-      if (c !== '全部' && !counts[c]) return;
-      box.appendChild(h('button', { type: 'button', 'aria-pressed': c === state.cat ? 'true' : 'false', on: { click: function () { state.cat = c; refilter(); } } }, [c]));
+      if (c[1] && !counts[c[0]]) return;
+      box.appendChild(h('button', { type: 'button', 'aria-pressed': c[0] === state.cat ? 'true' : 'false', on: { click: function () { state.cat = c[0]; refilter(); } } }, [c[1] ? h('i', { text: c[1] }) : null, c[0]]));
     });
-var rb = $('rates'); rb.textContent = '';
+    var rs = $('rateSel'); rs.textContent = '';
     RATES.forEach(function (r) {
       var n = cityShops().filter(function (s) { return rateOk(s, r[0]); }).length;
-      if (r[0] !== 'all' && !n) return;
-      rb.appendChild(h('button', { type: 'button', 'aria-pressed': r[0] === state.rate ? 'true' : 'false', on: { click: function () { state.rate = r[0]; refilter(); } } }, [r[1], r[0] === 'all' ? null : h('small', { text: String(n) })]));
+      if (r[0] === 'all' || n) rs.appendChild(h('option', { value: r[0], text: r[1] + (r[0] === 'all' ? '' : '（' + n + '）') }));
     });
+    rs.value = state.rate;
   }
-
-  function refilter() { state.shown = PAGE; renderCats(); refreshMap(); showList(); renderList(); $('listView').scrollTop = 0; viewAround(true); }
+  function refilter() { state.shown = PAGE; renderFilters(); refreshMap(); renderList(); viewAround(true); }
 
   // ---------- list ----------
   function row(s, d) {
-    var badges = [], v = stars(s), n = s.pos + s.neg;
-    if (isLow(s)) badges.push(h('span', { class: 'badge lowshop', text: '低分評論較多' }));
-    if (s.loc) badges.push(h('span', { class: 'badge local', text: '自稱在地人 ' + s.loc }));
-    platforms(s).forEach(function (p) { badges.push(h('span', { class: 'badge', text: p })); });
-    if (!s.m.length) badges.push(h('span', { class: 'badge', text: '還沒有評論' }));
-    if (s.p === 'multi') badges.push(h('span', { class: 'badge warn', text: '多家分店' }));
-    if (s.note) badges.push(h('span', { class: 'badge warn', text: '可能已停業' }));
-    var hi = hoursAt(s, new Date());
-    if (hi) badges.unshift(h('span', { class: 'badge ' + (hi.open ? 'open' : 'shut'), text: hi.open ? '營業中，到 ' + hi.close : hi.opens ? '休息中，' + hi.opens + ' 開' : s.h[(new Date().getDay() + 6) % 7].length ? '今天已休息' : '今天公休' }));
-    var sub = [s.dish || (s.m.length ? '' : s.cat), s.d].filter(Boolean).join('・');
-    var score = v != null ? [h('b', { class: 'num', text: v.toFixed(1) }), starBar(v)] : [];
-    if (s.pos) score.push(h('span', { class: 'good', text: '高分 ' + s.pos }));
-    if (s.neg) score.push(h('span', { class: 'low', text: '低分 ' + s.neg }));
-    if (n && v == null) score.push(h('span', { class: 'bad', text: '評論還少' }));
-    if (!n && s.m.length) score.push(h('span', { class: 'bad', text: '只被提到，沒有評價' }));
-    var right;
-    if (d != null) right = h('div', { class: 'dist' }, [(s.p === 'approx' ? '約 ' : '') + fmtDist(d), h('small', { text: s.p === 'approx' ? '大概位置' : walk(d) })]);
-    else right = h('div', { class: 'dist' }, [h('small', { text: s.p === 'multi' ? '未標示' : '位置待查' })]);
-    return h('li', null, [h('button', { class: 'row', type: 'button', on: { click: function () { openDetail(s.id, true); } } }, [
-      h('span', null, [h('h3', { text: s.n }), score.length ? h('div', { class: 'score' }, score) : null, sub ? h('p', { text: sub }) : null, badges.length ? h('div', { class: 'badges' }, badges) : null]),
-      right
+    var tags = [], hi = hoursAt(s, new Date()), score = scoreLine(s);
+    if (d != null) tags.push(h('span', null, [h('b', { text: (s.p === 'approx' ? '約 ' : '') + fmtDist(d) })]));
+    else tags.push(h('span', { text: s.p === 'multi' ? '有多家分店' : '位置待查' }));
+    if (s.note) tags.push(h('span', { class: 'warn', text: '可能已停業' }));
+    else if (hi) tags.push(h('span', { class: hi.open ? 'open' : '', text: hi.open ? '營業到 ' + hi.close : hi.opens ? hi.opens + ' 開' : s.h[(new Date().getDay() + 6) % 7].length ? '今天已打烊' : '今天公休' }));
+    if (isLow(s)) tags.push(h('span', { class: 'warn', text: '低分比高分多' }));
+    if (s.m.length) tags.push(h('span', { text: platforms(s, state.city).join('、') }));
+    if (s.loc) tags.push(h('span', { text: '在地人推' }));
+    return h('li', null, [h('button', { class: 'row', type: 'button', on: { click: function () { showShop(s.id, true); } } }, [
+      pic(s),
+      h('span', null, [h('h3', { text: s.n }), score.length ? h('div', { class: 'score' }, score) : null, h('div', { class: 'sub', text: [kindOf(s), s.d].filter(Boolean).join('・') }), h('div', { class: 'tags' }, tags)])
     ])]);
   }
   function renderList() {
@@ -349,84 +367,102 @@ var rb = $('rates'); rb.textContent = '';
     var off = all.filter(function (s) { return s.x == null; }).sort(state.sort === 'star' ? byStars : byCount);
     onMap.sort(state.sort === 'dist' ? function (a, b) { return a.d - b.d; } : function (a, b) { return (state.sort === 'star' ? byStars : byCount)(a.s, b.s) || a.d - b.d; });
     var list = $('list'); list.textContent = '';
+    function more(text, fn) { list.appendChild(h('li', { class: 'more' }, [h('button', { type: 'button', class: 'plain', text: text, on: { click: fn } })])); }
     onMap.slice(0, state.shown).forEach(function (o) { list.appendChild(row(o.s, o.d)); });
-    if (onMap.length > state.shown) {
-      list.appendChild(h('li', { class: 'more' }, [h('button', { type: 'button', class: 'ghost', text: '再看 ' + Math.min(PAGE, onMap.length - state.shown) + ' 家（還有 ' + (onMap.length - state.shown) + ' 家）', on: { click: function () { state.shown += PAGE; renderList(); } } })]));
-    } else if (off.length) {
-      list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 家還沒辦法標在地圖上（報導沒寫位置，或有多家分店）' }));
+    if (onMap.length > state.shown) more('再看 ' + Math.min(PAGE, onMap.length - state.shown) + ' 家（還有 ' + (onMap.length - state.shown) + ' 家）', function () { state.shown += PAGE; renderList(); });
+    else if (off.length) {
+      list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 家還沒辦法標在地圖上（討論沒寫位置，或有多家分店）' }));
       off.forEach(function (s) { list.appendChild(row(s, null)); });
     }
     var hid = state.rate === 'all' || state.rate === 's4' || state.rate === 'has' ? cityShops().filter(function (s) { return isLow(s) && (state.cat === '全部' || s.cat === state.cat); }) : [];
-    if (hid.length) list.appendChild(h('li', { class: 'more' }, [h('button', { type: 'button', class: 'ghost', text: '另有 ' + hid.length + ' 家低分評論較多，點這裡看', on: { click: function () { state.rate = 'low'; refilter(); } } })]));
+    if (hid.length) more('另有 ' + hid.length + ' 家低分評論較多', function () { state.rate = 'low'; refilter(); });
     if (!all.length) list.appendChild(h('li', { class: 'empty', text: '這個條件目前沒有店家，換一個篩選看看' }));
     var km = 1, near = onMap.filter(function (o) { return o.d <= 1000; }).length;
     if (near < 3) { var n2 = onMap.filter(function (o) { return o.d <= 2000; }).length; if (n2 > near) { km = 2; near = n2; } }
-    $('count').textContent = state.sort === 'dist' ? km + ' 公里內 ' + near + ' 家（共 ' + all.length + '）' : state.city.name + '共 ' + all.length + ' 家';
-    [['sortDist', 'dist'], ['sortStar', 'star'], ['sortRec', 'rec']].forEach(function (x) { $(x[0]).setAttribute('aria-pressed', state.sort === x[1] ? 'true' : 'false'); });
-    $('listFoot').textContent = '星等是依這裡收集到的網友評論計算，不是 Google 的評分；至少 ' + ENOUGH + ' 則評論才會顯示。';
+    $('count').textContent = state.sort === 'dist' ? km + ' 公里內 ' + near + ' 家' : state.city.name + '共 ' + all.length + ' 家';
+    $('sortSel').value = state.sort;
+    $('listFoot').textContent = '星等依這裡收集到的網友評論計算，不是 Google 的評分，至少 ' + ENOUGH + ' 則評論才會顯示。照片是同類餐點的示意圖。';
   }
-  function srcCount(list) {
-    var posts = list.filter(function (a) { return a.via === POST; }).length, news = list.length - posts;
-    return [news ? news + ' 篇報導轉述' : '', posts ? posts + ' 篇網友分享文' : ''].filter(Boolean).join('、');
-  }
-  function showList() { $('detailView').hidden = true; $('listView').hidden = false; setSel(null); }
 
-  // ---------- detail ----------
-  function openDetail(id, fly) {
+  // The card above the list: the round table with dishes that are around you right now.
+  function renderHero() {
+    var t = $('heroTable'), p = null; t.textContent = '';
+    var q = { meal: currentMeal(), now: true, off: {}, sure: false }; q.range = pickRange(q); p = pool(q);
+    var n = p.ok.length, seen = {}, some = p.ok.concat(p.unk).filter(function (o) { return o.s.ph && !seen[o.s.ph] && (seen[o.s.ph] = 1); }).slice(0, 8);
+    $('heroSub').textContent = n >= 3 ? '附近 ' + n + ' 家現在有開' : n + p.unk.length ? '附近 ' + (n + p.unk.length) + ' 家可以選' : '讓圓桌幫你選一家';
+    t.appendChild(h('span', { class: 'hero-hub' }));
+    some.forEach(function (o, i) {
+      var a = i / some.length * 2 * Math.PI;
+      t.appendChild(h('span', { class: 'plate', style: 'left:' + (50 + 35 * Math.sin(a)).toFixed(1) + '%;top:' + (50 - 35 * Math.cos(a)).toFixed(1) + '%' }, [pic(o.s, false, true)]));
+    });
+  }
+
+  // ---------- one shop ----------
+  function showShop(id, fly) {
+    var opened = !$('detailView').hidden;
+    if (!opened) state.scroll = $('listView').scrollTop;
+    if (!openDetail(id)) return;
+    if (!opened) { var was = state.sheet; open(function () { closeDetail(was); }); }
+    if (fly) setSheet('big'); else if (state.sheet === 'small') setSheet('mid');
+    var s = state.cur;
+    if (map && s.x != null && fly) setTimeout(function () { if (map) map.easeTo({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.2), duration: 500 }); }, 80);
+  }
+  function closeDetail(sheet) {
+    $('detailView').hidden = true; $('listView').hidden = false; document.body.classList.remove('detail'); setSel(null);
+    if (sheet) setSheet(sheet);
+    $('listView').scrollTop = state.scroll;
+  }
+  function more5(ul, items, make) {   // the first five, then a button for the rest
+    items.slice(0, 5).forEach(function (m) { ul.appendChild(make(m)); });
+    if (items.length <= 5) return null;
+    var b = h('button', { type: 'button', class: 'link', style: 'margin-top:4px', text: '再看 ' + (items.length - 5) + ' 則', on: { click: function () { items.slice(5).forEach(function (m) { ul.appendChild(make(m)); }); b.remove(); } } });
+    return b;
+  }
+  function openDetail(id) {
     var s = cityShops().filter(function (x) { return x.id === id; })[0];
-    if (!s) return;
-    var arts = state.city.data.articles;
-    setSel(id);
+    if (!s) return false;
+    var arts = state.city.data.articles, v = $('detailView'), sv = stars(s), pf = platforms(s, state.city), used = [];
+    state.cur = s; setSel(id); v.textContent = '';
+    function add(el) { if (el) v.appendChild(el); }
+    s.m.forEach(function (m) { if (used.indexOf(m.a) < 0) used.push(m.a); });
+    add(h('div', { class: s.ph ? 'shot' : 'shot none' }, [pic(s, true, true), caption(s), h('button', { class: 'round back', type: 'button', 'aria-label': '回到清單', on: { click: back } }, [icon('back')])]));
+    add(h('h2', { class: 'dname', text: s.n }));
     var d = s.x != null ? dist(state.anchor, [s.x, s.y]) : null;
-    var v = $('detailView'); v.textContent = '';
-    v.appendChild(h('button', { class: 'back', type: 'button', text: '‹ 回到清單', on: { click: showList } }));
-    var where = [s.d, s.addr].filter(Boolean).join(' ');
-    v.appendChild(h('div', { class: 'dhead' }, [
-      h('div', null, [h('h2', { text: s.n }), h('p', { text: [s.dish, where].filter(Boolean).join('・') || state.city.full })]),
-      d != null ? h('div', { class: 'dist' }, [(s.p === 'approx' ? '約 ' : '') + fmtDist(d), h('small', { text: '離「我」' })]) : null
+    add(h('p', { class: 'dsub', text: [kindOf(s), d != null ? (s.p === 'approx' ? '約 ' : '') + fmtDist(d) : null, d != null ? walk(d) : null].filter(Boolean).join('・') }));
+    add(h('p', { class: 'dsub', text: [s.d, s.addr].filter(Boolean).join(' ') || state.city.full }));
+    if (s.h) { var hn = hoursAt(s, new Date()); add(h('p', { class: 'dopen' + (hn.open ? '' : ' shut') }, [h('b', { text: hn.open ? '營業中' : '休息中' }), '　今天 ' + todayHours(s)])); }
+    if (s.note) add(h('p', { class: 'note alert', text: s.note }));
+    add(h('div', { class: 'acts' }, [h('a', { class: 'primary', href: gmap(s, state.city), target: '_blank', rel: 'noopener', text: '在 Google 地圖中開啟' }), h('a', { class: 'plain', href: gmap(s, state.city, true), target: '_blank', rel: 'noopener', text: '導航' })]));
+    if (s.m.length) add(h('div', { class: 'panel' }, [
+      h('div', { class: 'score' }, [sv != null ? h('b', { class: 'num', text: sv.toFixed(1) }) : null, sv != null ? starBar(sv) : null, h('span', { class: s.pos ? 'good' : 'bad', text: '高分 ' + s.pos + ' 則' }), h('span', { class: s.neg ? 'low' : 'bad', text: '低分 ' + s.neg + ' 則' })]),
+      s.pos + s.neg ? h('div', { class: 'split', 'aria-hidden': 'true' }, [s.pos ? h('i', { class: 'hi', style: 'flex:' + s.pos }) : null, s.neg ? h('i', { class: 'lo', style: 'flex:' + s.neg }) : null]) : null,
+      h('p', null, [h('b', { text: s.m.length + ' 位網友提到' }), '，來自 ' + pf.join('、') + (s.loc ? '，其中 ' + s.loc + ' 位自稱在地人或常客' : '') + '。' + (sv == null ? '評論不到 ' + ENOUGH + ' 則，先不給星等。' : isLow(s) ? '低分評論比高分多。' : '')])
     ]));
-    var pf = platforms(s), usedArts = [], sv = stars(s);
-    s.m.forEach(function (m) { if (usedArts.indexOf(m.a) < 0) usedArts.push(m.a); });
-    if (s.m.length) v.appendChild(h('div', { class: 'sum' }, [
-      h('div', { class: 'score big' }, [sv != null ? h('b', { class: 'num', text: sv.toFixed(1) }) : null, sv != null ? starBar(sv) : null, h('span', { class: s.pos ? 'good' : 'bad', text: '高分 ' + s.pos + ' 則' }), h('span', { class: s.neg ? 'low' : 'bad', text: '低分 ' + s.neg + ' 則' })]),
-      s.pos + s.neg ? h('div', { class: 'split', role: 'img', 'aria-label': '高分 ' + s.pos + ' 則，低分 ' + s.neg + ' 則' }, [h('i', { class: 'hi', style: 'flex:' + s.pos }), h('i', { class: 'lo', style: 'flex:' + s.neg })]) : null,
-      h('p', { text: (sv == null ? '評論不到 ' + ENOUGH + ' 則，先不給星等。' : isLow(s) ? '低分評論比高分多。' : '') + '討論出自 ' + pf.join('、') + '（' + srcCount(usedArts.map(function (i) { return arts[i]; })) + '）' + (s.loc ? '，其中 ' + s.loc + ' 則的留言者自稱在地人或常客。' : '。') })
-    ]));
-    else v.appendChild(h('p', { class: 'sum', text: '這家是網友推薦的口袋名單，還沒有收集到評論，所以沒有星等。' }));
-    var q = encodeURIComponent(s.n + ' ' + state.city.full + (s.d ? ' ' + s.d : ''));
-    v.appendChild(h('div', { class: 'acts' }, [h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + q, target: '_blank', rel: 'noopener', text: s.h ? '看 Google 地圖的評論與星等' : '看 Google 地圖的評論、星等與營業時間' })]));
-    if (s.h) { var hn = hoursAt(s, new Date()); v.appendChild(h('p', { class: 'note hours' }, [h('b', { text: hn.open ? '營業中' : '休息中' }), '　今天 ' + todayHours(s), h('small', { text: '營業時間來自 ' + hoursSource(s) + '，可能已變動，出發前請再確認。' })])); }
-    if (s.note) v.appendChild(h('p', { class: 'note alert', text: s.note }));
-    if (s.p === 'approx') v.appendChild(h('p', { class: 'note', text: '地圖上是大概位置（' + (s.pn || '附近') + '），報導沒有寫確切地址。' }));
-    else if (s.p === 'multi') v.appendChild(h('p', { class: 'note', text: '這家有多家分店，留言沒有指明哪一家，所以沒有標在地圖上。' }));
-    else if (s.p === 'none') v.appendChild(h('p', { class: 'note', text: '報導沒有寫位置，也還對不到地圖資料' + (s.hint ? '。線索：' + s.hint : '') + '。' }));
-    else if (s.pn && s.pn !== s.n) v.appendChild(h('p', { class: 'note', text: '地圖位置對應的店名：' + s.pn }));
-    [[1, '高分評論', ''], [-1, '低分評論', 'neg'], [0, '其他提到', 'neu']].forEach(function (g) {
+    else add(h('p', { class: 'panel', text: '這家是網友推薦的口袋名單，還沒有收集到評論，所以沒有星等。' }));
+    if (s.top) { add(h('h3', { class: 'sub-h', text: '大家最常提到' })); add(h('div', { class: 'topics' }, s.top.map(function (t) { return h('span', null, [t[0], h('b', { text: String(t[1]) })]); }))); }
+    [[1, '高分評論', ''], [-1, '低分評論', 'neg'], [0, '其他提到', '']].forEach(function (g) {
       var ms = s.m.filter(function (m) { return m.s === g[0]; }).sort(function (a, b) { return (b.l - a.l) || ((b.q ? 1 : 0) - (a.q ? 1 : 0)); });
       if (!ms.length) return;
-      v.appendChild(h('h4', { class: 'sub', text: g[1] + '（' + ms.length + '）' }));
-      var ql = h('ul', { class: 'quotes' });
-      ms.forEach(function (m) {
-        var a = arts[m.a], who = [h('span', { text: (m.u ? m.u : '網友') + '・' + a.pf })];
-        if (m.l) who.push(h('span', { class: 'badge local', text: '自稱在地人' }));
-        ql.appendChild(h('li', { class: g[2] }, [m.q ? h('q', { text: m.q }) : h('span', { text: g[0] < 0 ? '（點名但評價不佳）' : g[0] ? '（點名推薦）' : '（提到這家店）' }), h('div', { class: 'who' }, who)]));
-      });
-      v.appendChild(ql);
+      add(h('h3', { class: 'sub-h' }, [g[1], h('small', { text: ms.length + ' 則' })]));
+      var ul = h('ul', { class: 'quotes' }); add(ul);
+      add(more5(ul, ms, function (m) {
+        return h('li', { class: g[2] || null }, [m.q ? h('q', { text: m.q }) : h('span', { text: g[0] < 0 ? '點名，但評價不佳' : g[0] ? '點名推薦' : '提到這家店' }),
+          h('div', { class: 'who' }, [(m.u || '網友') + '・' + arts[m.a].pf, m.l ? h('b', { text: '　自稱在地人' }) : null])]);
+      }));
     });
-    if (s.m.length) {
-      v.appendChild(h('h4', { class: 'sub', text: '出處' }));
-      var sl = h('ul', { class: 'srcs' });
-      usedArts.forEach(function (i) {
-        var a = arts[i];
-        var link = /^https:\/\//.test(a.u) ? h('a', { href: a.u, target: '_blank', rel: 'noopener', text: a.t || a.u }) : h('span', { text: a.t });
-        sl.appendChild(h('li', null, [link, h('span', { text: (a.via === POST ? ['網友在 ' + a.pf + ' 寫的分享文', a.dt] : [a.via + ' 報導', '轉述 ' + a.pf + ' 討論', a.dt]).filter(Boolean).join('・') })]));
-      });
-      v.appendChild(sl);
-      v.appendChild(h('p', { class: 'foot', text: '引言是從報導摘錄的留言，可能和原文略有出入。店家資訊會變動，出發前請再確認。' }));
-    }
-    $('listView').hidden = true; v.hidden = false; v.scrollTop = 0;
-    if (state.sheet === 'small') setSheet('mid');
-    if (map && s.x != null && fly) map.flyTo({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.5), duration: 600 });
+    var notes = [];
+    if (s.h) notes.push('營業時間來自 ' + hoursSource(s) + '，可能已變動，出發前請再確認。'); else notes.push('還沒有這家的營業時間，出發前請先看 Google 地圖。');
+    if (s.p === 'approx') notes.push('地圖上是大概位置（' + (s.pn || '附近') + '），討論沒有寫確切地址。');
+    else if (s.p === 'multi') notes.push('這家有多家分店，留言沒有指明哪一家，所以沒有標在地圖上。');
+    else if (s.p === 'none') notes.push('討論沒有寫位置，也還對不到地圖資料' + (s.hint ? '。線索：' + s.hint : '') + '。');
+    else if (s.pn && s.pn !== s.n) notes.push('地圖位置對應的店名：' + s.pn + '。');
+    notes.forEach(function (t, i) { add(h('p', { class: 'note', style: i ? null : 'margin-top:20px', text: t })); });
+    if (s.m.length) add(h('details', { class: 'srcs' }, [h('summary', { text: '留言出處（' + used.length + ' 篇）' }), h('ul', null, used.map(function (i) {
+      var a = arts[i];
+      return h('li', null, [/^https:\/\//.test(a.u) ? h('a', { href: a.u, target: '_blank', rel: 'noopener', text: a.t || a.u }) : a.t, h('span', { text: (a.via === POST ? ['網友在 ' + a.pf + ' 寫的分享文', a.dt] : [a.via + ' 報導', '轉述 ' + a.pf + ' 討論', a.dt]).filter(Boolean).join('・') })]);
+    })), h('p', { class: 'note', text: '引言是摘錄，可能和原文略有出入。' })]));
+    $('listView').hidden = true; v.hidden = false; v.scrollTop = 0; document.body.classList.add('detail');
+    return true;
   }
 
   // ---------- opening hours ----------
@@ -454,8 +490,8 @@ var rb = $('rates'); rb.textContent = '';
     return t.length ? t.map(function (iv) { return hhmm(iv[0]) + ' 到 ' + hhmm(iv[1]); }).join('、') : '公休';
   }
 
-  // ---------- wheel: 今天吃什麼 ----------
-  // One tap picks a meal by the clock; the pool is shops that are open when you get there and stay open long enough to eat.
+  // ---------- the wheel: 今天吃什麼 ----------
+  // A round table under a stall bulb. Twelve dishes sit on it; the one that stops under the light is what you eat.
   // Every shop carries a finer type (s.t, set by kinds/fine.py). TYPES is also the order the chips are shown in.
   var TYPES = ['早餐店', '便當', '滷肉飯', '雞肉飯', '飯類', '麵、米粉', '牛肉麵', '拉麵', '水餃湯包', '粥與湯', '小吃', '炸雞滷味', '鵝鴨羊肉', '火鍋', '燒肉串燒', '牛排鐵板',
     '日式', '韓式', '南洋咖哩', '港式', '西式', '中菜熱炒', '海鮮', '素食', '吃到飽', '其他餐廳', '夜市', '咖啡廳', '甜點麵包', '冰與豆花', '飲料', '酒吧'];
@@ -473,11 +509,11 @@ var rb = $('rates'); rb.textContent = '';
   ];
   var SLOW = ['火鍋', '燒肉串燒', '牛排鐵板', '吃到飽'];   // needs an hour before closing instead of 40 minutes
   var RANGES = [[1500, '走路就到'], [4000, '騎車可到'], [10000, '遠一點也行']];
-  var SLICES = 12, SPIN_MS = 4200;
-  // off: types tapped away; seen: shops shown in earlier batches; no: shops turned down with 再轉一次
+  var SEATS = 12, SPIN_MS = 4600;
+  // off: types tapped away; seen: shops shown on earlier tables; no: shops turned down; sure: only shops known to be open
   // now: look for shops open now; otherwise at the meal's usual hour
-  var wz = { meal: null, now: true, off: {}, more: false, range: 1500, auto: true, unk: false, slices: [], rot: 0, busy: false, pick: null, seen: {}, no: {} };
-  try { wz.unk = localStorage.getItem('meishi-unk') === '1'; } catch (e) { /* private mode */ }
+  var wz = { meal: null, now: true, off: {}, more: false, range: 1500, auto: true, sure: false, deck: [], els: [], rot: 0, top: -1, busy: false, pick: null, seen: {}, no: {}, peek: false };
+  try { wz.sure = localStorage.getItem('meishi-sure') === '1'; } catch (e) { /* private mode */ }
 
   function currentMeal() {
     var m = minOf(new Date());
@@ -491,101 +527,48 @@ var rb = $('rates'); rb.textContent = '';
   }
   function travel(d) { return d <= 1200 ? { min: Math.max(2, Math.round(d / 75)), how: '步行' } : { min: Math.round(4 + d / 350), how: '騎車' }; }
   // Time is counted from now plus the trip, or from the meal's usual hour when that is what was asked for.
-  function wzWhen() { return wz.now ? { now: true, t: new Date() } : wzLater(); }
-  function wzLater() {
-    var t = new Date(); t.setHours(Math.floor(wz.meal.at / 60), wz.meal.at % 60, 0, 0);
+  function later(meal) {
+    var t = new Date(); t.setHours(Math.floor(meal.at / 60), meal.at % 60, 0, 0);
     var tomorrow = t.getTime() < Date.now();
     if (tomorrow) t.setDate(t.getDate() + 1);
-    return { now: false, t: t, label: (tomorrow ? '明天 ' : '今天 ') + hhmm(wz.meal.at) };
+    return { t: t, label: (tomorrow ? '明天 ' : '今天 ') + hhmm(meal.at) };
   }
-  function wzPool(range) {
-    var base = wzWhen(), out = { ok: [], unk: [], types: {} }, tm = minOf(base.t), early = tm >= 300 && tm < 780;
-    state.data.cities.forEach(function (c) {
-      c.shops.forEach(function (s) {
-        // not on the wheel: no position, may have closed, or the comments so far lean negative
+  // ok: known to be open when you get there, and long enough to eat. unk: no hours on record, but fair to suggest for the meal.
+  function pool(q, range) {
+    var t0 = q.now ? new Date() : later(q.meal).t, out = { ok: [], unk: [], types: {} }, tm = minOf(t0), early = tm >= 300 && tm < 780;
+    range = range || q.range;
+    CITIES.forEach(function (c) {
+      c.data.shops.forEach(function (s) {
+        // not on the table: no position, may have closed, or the comments so far lean negative
         if (s.x == null || isLow(s) || s.note || s.neg > s.pos) return;
         var k = s.t;
-        if (wz.meal.kinds.indexOf(k) < 0) return;
+        if (q.meal.kinds.indexOf(k) < 0) return;
         var d = dist(state.anchor, [s.x, s.y]);
         if (d > range) return;
-        var tr = travel(d), hi = hoursAt(s, new Date(base.t.getTime() + (base.now ? tr.min * 60000 : 0))), need = SLOW.indexOf(k) >= 0 ? 60 : 40;
-        var o = { s: s, c: c.key, d: d, tr: tr, hi: hi, k: k };
+        var tr = travel(d), hi = hoursAt(s, new Date(t0.getTime() + (q.now ? tr.min * 60000 : 0))), need = SLOW.indexOf(k) >= 0 ? 60 : 40;
         var yes = hi && ((hi.open && hi.left >= need) || (!hi.open && hi.wait != null && hi.wait <= 20 && hi.span >= need));
-        if (!yes && (hi || (wz.meal.guess || wz.meal.kinds).indexOf(k) < 0)) return;
-        if (!yes && k === '早餐店' && early === false) return;   // hours unknown: breakfast shops are mostly closed by the afternoon
+        if (!yes && (hi || (q.meal.guess || q.meal.kinds).indexOf(k) < 0)) return;
+        if (!yes && k === '早餐店' && !early) return;   // hours unknown: breakfast shops are mostly closed by the afternoon
         out.types[k] = (out.types[k] || 0) + 1;   // counted even when tapped away, so its chip stays
-        if (!wz.off[k]) (yes ? out.ok : out.unk).push(o);
-        else out.closed++;
+        if (!q.off[k]) (yes ? out.ok : out.unk).push({ s: s, c: c, d: d, tr: tr, hi: hi, k: k });
       });
     });
     return out;
   }
-  function svg(tag, attrs, text) {
-    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
-    if (text != null) el.textContent = text;
-    return el;
+  // A table is only worth turning with about ten dishes on it: go as far as it takes to find ten that are surely open, but no
+  // further than a ride. When there are not that many, stay close and fill up with shops whose hours are not known.
+  function pickRange(q) {
+    var p = RANGES.map(function (r) { return pool(q, r[0]); }), ok = p.map(function (x) { return x.ok.length; }), i;
+    if (ok[0] >= 10) i = 0; else if (ok[1] >= 10) i = 1;
+    else if (q.sure) i = ok[2] > ok[1] ? 2 : ok[1] > ok[0] ? 1 : 0;
+    else { i = ok[1] > ok[0] ? 1 : 0; while (i < 2 && ok[i] + p[i].unk.length < 10) i++; }
+    return RANGES[i][0];
   }
-  // Chinese reads best top to bottom, so each character stands upright along its spoke, starting at the rim:
-  // the name under the pointer can be read without tilting your head. The name is shrunk a little before it is cut.
-  function wheelLabel(name, base) {
-    var outer = 91.5, room = outer - 34, chars = Array.from(name.replace(/\s+/g, ' ').trim());
-    function advs(fs) { var p = fs * 1.055; return chars.map(function (ch) { return ch === ' ' ? p * 0.35 : ch.charCodeAt(0) > 0x2e7f ? p : p * 0.7; }); }
-    function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
-    var fs = [base, 9, 8.3].filter(function (v) { return v <= base && sum(advs(v)) <= room; })[0];
-    var cut = fs == null; if (cut) fs = Math.min(base, 9);
-    var adv = advs(fs), pitch = fs * 1.055, out = [], r = outer;
-    if (cut) room -= pitch * 0.8;
-    for (var i = 0; i < chars.length && outer - r + adv[i] <= room; i++) {
-      if (chars[i] !== ' ') out.push({ ch: chars[i], r: r - adv[i] / 2, fs: fs });
-      r -= adv[i];
-    }
-    if (cut) [0.22, 0.44, 0.66].forEach(function (k) { out.push({ dot: true, r: r - pitch * k }); });
-    return out;
-  }
-  function drawWheel() {
-    var g = $('wzSvg'), n = wz.slices.length; g.textContent = '';
-    g.appendChild(svg('circle', { r: 102, class: 'wz-rim' }));
-    if (!n) {
-      g.appendChild(svg('circle', { r: 96, class: 'wz-none' }));
-      g.appendChild(svg('text', { y: -44, class: 'wz-nonetext', 'text-anchor': 'middle' }, '這個條件沒有店'));
-    }
-    var step = 360 / Math.max(n, 1), r = 96, rad = Math.PI / 180;
-    if (n && !wz.busy && (!wz.spun || wz.lastN !== n)) {
-      // At rest, one name stands upright under the pointer instead of a dividing line. Set it without the spin animation.
-      wz.rot = 270 - step / 2 - (n > 1 ? 6 : 0);
-      g.style.transition = 'none'; g.style.transform = 'rotate(' + wz.rot + 'deg)'; g.getBoundingClientRect(); g.style.transition = '';
-    }
-    wz.lastN = n;
-    wz.slices.forEach(function (o, i) {
-      var a0 = i * step, a1 = a0 + step, col = n % 2 && i === n - 1 && n > 1 ? 2 : i % 2;
-      var d = n === 1 ? 'M-' + r + ' 0A' + r + ' ' + r + ' 0 1 1 ' + r + ' 0A' + r + ' ' + r + ' 0 1 1 -' + r + ' 0Z'
-        : 'M0 0L' + (r * Math.cos(a0 * rad)).toFixed(2) + ' ' + (r * Math.sin(a0 * rad)).toFixed(2) + 'A' + r + ' ' + r + ' 0 ' + (step > 180 ? 1 : 0) + ' 1 ' + (r * Math.cos(a1 * rad)).toFixed(2) + ' ' + (r * Math.sin(a1 * rad)).toFixed(2) + 'Z';
-      g.appendChild(svg('path', { d: d, class: 'sl' + col }));
-      var mid = a0 + step / 2;
-      wheelLabel(o.s.n, n > 6 ? 9 : n > 3 ? 9.8 : 10.6).forEach(function (c) {
-        g.appendChild(c.dot ? svg('circle', { transform: 'rotate(' + mid + ')', cx: c.r.toFixed(1), cy: 0, r: 0.85, class: 'st' + col })
-          : svg('text', { transform: 'rotate(' + mid + ') translate(' + c.r.toFixed(1) + ' 0) rotate(90)', class: 'st' + col, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': c.fs }, c.ch));
-      });
-      if (!o.hi) {   // no opening hours on record for this one: a small question mark beside the name
-        var q = svg('g', { transform: 'rotate(' + (mid + Math.min(step * 0.3, 13)) + ') translate(85 0) rotate(90)' });
-        q.appendChild(svg('circle', { r: 4.3, class: 'wz-q' }));
-        q.appendChild(svg('text', { class: 'wz-qt', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 6.4 }, '?'));
-        g.appendChild(q);
-      }
-    });
-    for (var b = 0; b < 16; b++) g.appendChild(svg('circle', { cx: (99 * Math.cos(b * 22.5 * rad)).toFixed(2), cy: (99 * Math.sin(b * 22.5 * rad)).toFixed(2), r: 1.6, class: 'wz-bulb' }));
-  }
-  function wzCand() {
-    var p = wz.pool = wzPool(wz.range), all = p.ok.concat(wz.unk ? p.unk : []), left = all.filter(function (o) { return !wz.no[o.s.id]; });
-    if (all.length && !left.length) { wz.no = {}; left = all; }
-    return left;
-  }
-  // Better-rated and closer shops are a little more likely to be drawn, and no kind of food crowds out the others.
+  // Better-rated and closer shops, and ones with a picture, are a little more likely; no kind of food crowds out the others.
   function wzDraw(from, n) {
     var cand = from.slice(), by = {}, out = [];
     cand.forEach(function (o) { by[o.k] = (by[o.k] || 0) + 1; });
-    cand.forEach(function (o) { var v = stars(o.s); o.w = (v != null ? Math.max(0.5, v - 2) : o.s.pos > o.s.neg ? 2 : 1.4) * (1 + 1 / (1 + o.d / 800)) * (o.hi ? 1.5 : 1) / Math.sqrt(by[o.k]); });
+    cand.forEach(function (o) { var v = stars(o.s); o.w = (v != null ? Math.max(0.5, v - 2) : o.s.pos > o.s.neg ? 2 : 1.3) * (1 + 1 / (1 + o.d / 800)) * (o.s.ph ? 1.4 : 1) / Math.sqrt(by[o.k]); });
     while (out.length < n && cand.length) {
       var tot = cand.reduce(function (a, o) { return a + o.w; }, 0), x = Math.random() * tot, i = 0;
       while (i < cand.length - 1 && (x -= cand[i].w) > 0) i++;
@@ -593,61 +576,222 @@ var rb = $('rates'); rb.textContent = '';
     }
     return out;
   }
-  function wzFill() {
-    var all = wzCand(), fresh = all.filter(function (o) { return !wz.seen[o.s.id]; }), picked = wzDraw(fresh, SLICES);
-    if (picked.length < Math.min(SLICES, all.length)) {   // every shop has had its turn: start over
-      wz.seen = {}; picked = picked.concat(wzDraw(all.filter(function (o) { return picked.indexOf(o) < 0; }), SLICES - picked.length));
+  function without(list, taken) { return list.filter(function (o) { return !taken.some(function (t) { return t.s === o.s; }); }); }
+  function wzCand() {
+    var p = wz.pool = pool(wz); function left(l) { return l.filter(function (o) { return !wz.no[o.s.id]; }); }
+    var c = { ok: left(p.ok), unk: wz.sure ? [] : left(p.unk) };
+    if (!c.ok.length && !c.unk.length && Object.keys(wz.no).length) { wz.no = {}; return wzCand(); }   // all turned down: start over
+    return c;
+  }
+  function wzDeal() {
+    var c = wzCand(); function fresh(l) { return l.filter(function (o) { return !wz.seen[o.s.id]; }); }
+    var a = wzDraw(fresh(c.ok), SEATS), half = Math.min(SEATS / 2, c.ok.length);
+    if (a.length < half) a = a.concat(wzDraw(without(c.ok, a), half - a.length));   // every table keeps some that are surely open
+    a = a.concat(wzDraw(without(fresh(c.unk), a), SEATS - a.length));
+    if (a.length < SEATS) { wz.seen = {}; a = a.concat(wzDraw(without(c.ok.concat(c.unk), a), SEATS - a.length)); }
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
+    wz.deck = wzSpread(a); wz.total = c.ok.length + c.unk.length;
+    wzTable();
+  }
+  // Two plates side by side should not look the same: swap seats while that helps.
+  function wzSpread(a) {
+    function look(o) { return o.s.ph || o.s.t; }
+    function twins() { return a.filter(function (o, i) { return look(o) === look(a[(i + 1) % a.length]); }).length; }
+    for (var i = 0, n = twins(); n && i < 120; i++) {
+      var p = Math.floor(Math.random() * a.length), q = Math.floor(Math.random() * a.length), t = a[p];
+      a[p] = a[q]; a[q] = t;
+      var m = twins(); if (m > n) { a[q] = a[p]; a[p] = t; } else n = m;
     }
-    wz.slices = picked;
-    $('wzSwap').hidden = all.length <= picked.length;
-    drawWheel();
+    return a;
   }
   function wzSwap() {
     if (wz.busy) return;
-    wz.slices.forEach(function (o) { wz.seen[o.s.id] = 1; });
-    wzFill();
-    var st = $('wzSvg').parentNode; st.classList.remove('swap'); st.getBoundingClientRect(); st.classList.add('swap');
+    wz.deck.forEach(function (o) { wz.seen[o.s.id] = 1; });
+    wzDeal(); $('wzCards').scrollLeft = 0;
   }
-  // Turned down: only that slice changes, the rest of the wheel stays as it was.
-  function wzAgain() {
-    var at = wz.slices.indexOf(wz.pick), on = {}; wz.no[wz.pick.s.id] = 1;
-    wz.slices.forEach(function (o) { on[o.s.id] = 1; });
-    var next = wzDraw(wzCand().filter(function (o) { return !on[o.s.id]; }), 1)[0];
-    if (next) wz.slices[at] = next; else wz.slices.splice(at, 1);
-    if (wz.slices.length) drawWheel(); else { wz.no = {}; wzFill(); }
-    wzSpin();
+  // Take one shop off the table and seat another in its place.
+  function wzOut(o) {
+    var at = wz.deck.indexOf(o), c; if (at < 0) return;
+    wz.no[o.s.id] = 1; c = wzCand();
+    var next = wzDraw(without(c.ok, wz.deck), 1)[0] || wzDraw(without(c.unk, wz.deck), 1)[0];
+    if (next) wz.deck[at] = next; else wz.deck.splice(at, 1);
+    if (!wz.deck.length) { wz.no = {}; wzDeal(); return; }
+    var x = $('wzCards').scrollLeft; wzTable(); $('wzCards').scrollLeft = x;
   }
+  function wzTime(o) { return !o.hi ? '營業時間未知' : o.hi.open ? '營業到 ' + o.hi.close : o.hi.opens + ' 開門'; }
+
+  function wzTable() {
+    var box = $('wzPlates'), hub = $('wzHubPics'), n = wz.deck.length;
+    box.textContent = ''; hub.textContent = ''; wz.top = -1; wz.peek = false;
+    wz.els = wz.deck.map(function (o, i) {
+      hub.appendChild(pic(o.s, false, true));
+      return box.appendChild(h('button', { type: 'button', class: o.hi ? 'plate' : 'plate q', 'aria-label': o.s.n + '，' + kindOf(o.s) + '，' + wzTime(o), on: { click: function () { wzPeek(i); } } }, [pic(o.s, false, true), h('b', { text: o.s.n })]));
+    });
+    $('wzStage').hidden = $('wzNow').hidden = $('wzGo').hidden = false; $('wzStage').classList.remove('pics', 'lit');
+    $('wzGo').disabled = $('wzHub').disabled = !n;
+    if (n) wz.rot = -Math.round(-wz.rot / (360 / n)) * (360 / n);   // settle on a plate
+    wzPlace(); wzNote(); wzCards();
+  }
+  function wzPlace() {
+    var n = wz.els.length, step = 2 * Math.PI / Math.max(n, 1), R = $('wzStage').offsetWidth * (n > 1 ? 0.374 : 0), best = -1, bd = 9;
+    wz.els.forEach(function (el, i) {
+      var a = wz.rot * Math.PI / 180 + i * step, d = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), near = Math.max(0, 1 - d / step);
+      if (d < bd) { bd = d; best = i; }
+      el.style.transform = 'translate3d(' + (R * Math.sin(a)).toFixed(1) + 'px,' + (-R * Math.cos(a)).toFixed(1) + 'px,0) scale(' + (1 + 0.28 * near).toFixed(3) + ')';
+      el.style.zIndex = near > 0 ? 3 : 1;
+      el.lastChild.style.opacity = n > 7 && d > step / 2 ? Math.min(1, Math.max(0, d / step - 1)).toFixed(2) : 1;   // names beside the light make room for the lit one
+    });
+    if (best === wz.top) return;
+    if (wz.top >= 0 && wz.els[wz.top]) { wz.els[wz.top].classList.remove('lit'); $('wzHubPics').children[wz.top].classList.remove('on'); }
+    wz.top = best;
+    if (best >= 0) { wz.els[best].classList.add('lit'); $('wzHubPics').children[best].classList.add('on'); if (wz.busy) wzName(wz.deck[best]); }
+  }
+  function wzName(o, full) {
+    var p = $('wzNow'); p.textContent = '';
+    p.appendChild(h('b', { text: o.s.n }));
+    p.appendChild(h('span', { text: full ? [kindOf(o.s), fmtDist(o.d), wzTime(o)].join('・') : kindOf(o.s) }));
+  }
+  function wzNote() {
+    var p = $('wzNow'), n = wz.deck.length, sure = wz.deck.filter(function (o) { return o.hi; }).length, when = wz.now ? '現在' : later(wz.meal).label + ' ';
+    p.textContent = '';
+    if (!n) {
+      p.appendChild(h('b', { text: '這個條件沒有店' }));
+      p.appendChild(h('button', { type: 'button', class: 'link', text: '放寬條件', on: { click: wzWiden } }));
+      return;
+    }
+    p.appendChild(h('span', { text: sure === n ? '桌上 ' + n + ' 家都確定' + when + '有開' : sure ? '桌上 ' + n + ' 家，' + sure + ' 家確定' + when + '有開' : '桌上 ' + n + ' 家都還沒有營業時間資料' }));
+    if (n < 10 && (wz.sure || wz.range < 10000 || Object.keys(wz.off).length)) p.appendChild(h('span', null, ['選擇有點少，', h('button', { type: 'button', class: 'link', text: '多加幾家', on: { click: wzWiden } })]));
+    else p.appendChild(h('span', { text: sure === n ? '點盤子可以先看是什麼' : '有「?」的轉到要先查一下，點盤子可以先看' }));
+  }
+  function wzWiden() {
+    if (wz.busy) return;
+    if (wz.sure) wzSure(false); else if (wz.range < 10000) { wz.auto = false; wz.range = RANGES[wz.range < 4000 ? 1 : 2][0]; } else wz.off = {};
+    wz.seen = {}; wzRender();
+  }
+  function wzSure(on) { wz.sure = on; try { localStorage.setItem('meishi-sure', on ? '1' : '0'); } catch (e) { /* private mode */ } }
+  function wzCards() {
+    var box = $('wzCards'); box.textContent = '';
+    $('wzDeck').textContent = '桌上的 ' + wz.deck.length + ' 家'; $('wzSwap').hidden = wz.total <= wz.deck.length; $('wzDeck').parentNode.hidden = !wz.deck.length;
+    wz.deck.forEach(function (o) {
+      box.appendChild(h('li', null, [
+        h('button', { type: 'button', class: 'open-shop', 'aria-label': '看 ' + o.s.n, on: { click: function () { wzShop(o); } } }, [pic(o.s), h('strong', { text: o.s.n }), h('small', { text: kindOf(o.s) }), h('small', { text: fmtDist(o.d) + '・' + o.tr.how + ' ' + o.tr.min + ' 分' }), h('small', { class: o.hi ? 'open' : 'ask', text: wzTime(o) })]),
+        h('button', { type: 'button', class: 'round x', 'aria-label': '不要 ' + o.s.n, on: { click: function () { if (!wz.busy) wzOut(o); } } }, [icon('x')])
+      ]));
+    });
+  }
+  // A plate that is tapped comes round to the light and says what it is.
+  function wzPeek(i) {
+    if (wz.busy) return;
+    var step = 360 / wz.deck.length, from = wz.rot, d = (((-i * step - from) % 360) + 540) % 360 - 180;
+    wzTurn(from, from + d, still() ? 0 : 420, function (p) { return 1 - Math.pow(1 - p, 3); }, function () { wzName(wz.deck[i], true); });
+    wzName(wz.deck[i], true);
+  }
+  function wzTurn(from, to, ms, ease, done) {
+    var t0 = null, id = wz.turn = {};
+    function tick(t) {
+      if (wz.turn !== id) return;   // a newer turn took over
+      if (t0 == null) t0 = t;
+      var p = ms ? Math.min(1, (t - t0) / ms) : 1;
+      wz.rot = from + (to - from) * ease(p); wzPlace();
+      if (p < 1) requestAnimationFrame(tick); else { wz.rot = to % 360; wzPlace(); done(); }
+    }
+    requestAnimationFrame(tick);
+  }
+  function wzSpin(left) {
+    var n = wz.deck.length; if (wz.busy || !n) return;
+    left = left === true;
+    // A shop known to be open is twice as likely to be served as one whose hours nobody knows.
+    var w = wz.deck.map(function (o) { return o.hi ? 1 : 0.5; }), x = Math.random() * w.reduce(function (a, b) { return a + b; }, 0), i = 0;
+    while (i < n - 1 && (x -= w[i]) > 0) i++;
+    wz.busy = true; $('wzBox').parentNode.classList.add('busy'); $('wzStage').classList.add('pics'); $('wzStage').classList.remove('lit');
+    $('wzNow').setAttribute('aria-live', 'off'); $('wzGo').disabled = $('wzHub').disabled = true; $('wzGo').textContent = '轉轉轉…';
+    if ($('wheel').scrollTop > 60) $('wheel').scrollTop = 0;
+    if (wz.deck[i].s.ph) new Image().src = 'p/' + wz.deck[i].s.ph + '.l.webp';   // have the big picture ready when it stops
+    var from = wz.rot, to = -i * (360 / n); to += left ? Math.floor((from - to) / 360 - 5) * 360 : Math.ceil((from - to) / 360 + 5) * 360;   // five full turns or more
+    wzTurn(from, to, still() ? 0 : SPIN_MS, function (p) { return 1 - Math.pow(1 - p, 3.3); }, function () {
+      $('wzStage').classList.add('lit'); if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* not allowed */ } }
+      setTimeout(function () { wz.busy = false; $('wheel').classList.remove('busy'); $('wzGo').disabled = $('wzHub').disabled = false; $('wzGo').textContent = '轉一下'; $('wzNow').setAttribute('aria-live', 'polite'); wzShow(wz.deck[i]); }, still() ? 200 : 750);
+    });
+  }
+  // The table can be turned by hand: a slow drag moves it along, a flick spins it.
+  function wzHand() {
+    var st = $('wzStage'), on = null;
+    function angle(e) { var r = st.getBoundingClientRect(); return Math.atan2(e.clientX - r.left - r.width / 2, r.bottom - r.width / 2 - e.clientY) * 180 / Math.PI; }
+    function turn(a, b) { return ((b - a) % 360 + 540) % 360 - 180; }
+    st.addEventListener('pointerdown', function (e) { if (!wz.busy && wz.deck.length > 1) on = { a: angle(e), t: e.timeStamp, x: e.clientX, y: e.clientY, go: false, v: 0 }; });
+    st.addEventListener('pointermove', function (e) {
+      if (!on || wz.busy) return;
+      if (!on.go) { if (Math.hypot(e.clientX - on.x, e.clientY - on.y) < 9) return; on.go = true; on.a = angle(e); on.t = e.timeStamp; wz.turn = null; try { st.setPointerCapture(e.pointerId); } catch (x) { /* fine without */ } return; }
+      var a = angle(e), d = turn(on.a, a), dt = Math.max(1, e.timeStamp - on.t);
+      on.v = on.v * 0.6 + d / dt * 0.4; on.a = a; on.t = e.timeStamp; wz.rot += d; wzPlace();
+    });
+    function end(e) {
+      if (!on) return; var o = on; on = null; if (!o.go) return;
+      st.dataset.drag = '1'; setTimeout(function () { delete st.dataset.drag; }, 80);   // this was no tap on a plate
+      if (e.type === 'pointerup' && Math.abs(o.v) > 0.22 && e.timeStamp - o.t < 120) wzSpin(o.v < 0); else wzPeek(wz.top);
+    }
+    st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
+    st.addEventListener('click', function (e) { if (st.dataset.drag) { e.stopPropagation(); e.preventDefault(); } }, true);
+  }
+  // One comment that says something about the food, for the result card.
+  function bestQuote(s) {
+    var q = s.m.filter(function (m) { return m.s === 1 && m.q && m.q.length > 6; });
+    return q.sort(function (a, b) { return (b.l - a.l) || (Math.abs(a.q.length - 26) - Math.abs(b.q.length - 26)); })[0] || null;
+  }
+  function wzShow(o) {
+    wz.pick = o;
+    var s = o.s, box = $('wzResult'), q = bestQuote(s), score = scoreLine(s), list = h('ul', { class: 'facts' });
+    function fact(e, kids) { list.appendChild(h('li', null, [h('span', { 'aria-hidden': 'true', text: e }), h('div', null, kids)])); }
+    box.textContent = '';
+    box.appendChild(h('div', { class: 'dish' }, [pic(s, true, true), caption(s), h('div', { class: 'dish-t' }, [h('p', { class: 'kick', text: '就吃這家' }), h('h3', { text: s.n }), h('p', { text: [kindOf(s), s.d].filter(Boolean).join('・') })])]));
+    fact(o.tr.how === '步行' ? '🚶' : '🛵', [o.tr.how + '約 ' + o.tr.min + ' 分，' + (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d)]);
+    if (!o.hi) fact('🕐', [h('span', { class: 'ask', text: '還沒有這家的營業時間，出發前先看一下 Google 地圖。' })]);
+    else fact('🕐', [(o.hi.open ? (wz.now ? '到的時候有開，' : later(wz.meal).label + ' 有開，') + '營業到 ' + o.hi.close : o.hi.opens + ' 開門，營業到 ' + o.hi.close), h('small', { text: '來自 ' + hoursSource(s) + '，可能已變動' })]);
+    if (score.length) fact('⭐', [h('div', { class: 'score' }, score)]);
+    if (s.top) fact('💬', ['大家常提到 ' + s.top.slice(0, 3).map(function (t) { return t[0]; }).join('、')]);
+    box.appendChild(list);
+    if (q) box.appendChild(h('div', { class: 'say' }, [q.q, h('small', { text: (q.u || '網友') + '・' + o.c.data.articles[q.a].pf + (q.l ? '・自稱在地人' : '') })]));
+    else if (!s.m.length) box.appendChild(h('div', { class: 'say' }, ['網友推薦的口袋名單，還沒有收集到評論。']));
+    box.appendChild(h('div', { class: 'wz-acts' }, [
+      h('a', { class: 'primary', href: gmap(s, o.c, !!o.hi), target: '_blank', rel: 'noopener', text: o.hi ? '帶我去' : '先看 Google 地圖' }),
+      h('button', { type: 'button', class: 'plain', text: '看評論', on: { click: function () { wzShop(o); } } }),
+      h('button', { type: 'button', class: 'plain', text: '再轉一次', on: { click: function () { wzBack(); wzOut(o); wzSpin(); } } })
+    ]));
+    box.appendChild(h('p', { style: 'text-align:center;margin-top:16px' }, [h('button', { type: 'button', class: 'link', text: '回到圓桌換條件', on: { click: function () { wzBack(); wzNote(); } } })]));
+    $('wzTop').hidden = $('wzMore').hidden = true; box.hidden = false; $('wheel').scrollTop = 0;
+  }
+  function wzBack() { $('wzResult').hidden = true; $('wzTop').hidden = $('wzMore').hidden = false; $('wzStage').classList.remove('pics', 'lit'); $('wheel').scrollTop = 0; wzPlace(); }
+  // The shop page opens over the wheel; going back returns to the table or the result as it was.
+  function wzShop(o) {
+    var y = $('wheel').scrollTop;
+    if (o.c !== state.city) setCity(o.c.key, true);
+    $('wheel').hidden = true;
+    state.scroll = $('listView').scrollTop; var was = state.sheet;
+    openDetail(o.s.id); setSheet('big');
+    if (map && o.s.x != null) setTimeout(function () { if (map) map.jumpTo({ center: [o.s.x, o.s.y], zoom: 15.4 }); }, 80);
+    open(function () { closeDetail(was); $('wheel').hidden = false; $('wheel').scrollTop = y; });
+  }
+
   function wzRender() {
-    var base = wzWhen();
     var mb = $('wzMeals'); mb.textContent = '';
     MEALS.forEach(function (m) {
-      mb.appendChild(h('button', { type: 'button', 'aria-pressed': m === wz.meal ? 'true' : 'false', on: { click: function () { wzMeal(m); wzAuto(); wzRender(); } } }, [m.name, going(m) ? h('small', { text: '現在' }) : null]));
+      mb.appendChild(h('button', { type: 'button', 'aria-pressed': m === wz.meal ? 'true' : 'false', on: { click: function () { wzMeal(m); wzRender(); } } }, [m.name, going(m) ? h('small', { text: '現在' }) : null]));
     });
     var on = mb.querySelector('[aria-pressed="true"]');   // keep the chosen meal in sight on narrow screens
-    if (on) mb.scrollLeft = Math.max(0, on.offsetLeft - mb.offsetLeft - mb.clientWidth + on.offsetWidth + 24);
-    var tb = $('wzTime'), later = wzLater(); tb.textContent = ''; tb.hidden = going(wz.meal);
-    [[true, '現在就吃'], [false, later.label + ' 吃']].forEach(function (o) {
-      tb.appendChild(h('button', { type: 'button', 'aria-pressed': o[0] === wz.now ? 'true' : 'false', on: { click: function () { wz.now = o[0]; wz.auto = true; wz.seen = {}; wz.no = {}; wzAuto(); wzRender(); } } }, [o[1]]));
+    if (on) mb.scrollLeft = Math.max(0, on.offsetLeft - (mb.clientWidth - on.offsetWidth) / 2);
+    var tb = $('wzTime'); tb.textContent = ''; tb.hidden = going(wz.meal);
+    [[true, '現在就吃'], [false, later(wz.meal).label + ' 吃']].forEach(function (o) {
+      tb.appendChild(h('button', { type: 'button', 'aria-pressed': o[0] === wz.now ? 'true' : 'false', on: { click: function () { wz.now = o[0]; wz.auto = true; wz.seen = {}; wz.no = {}; wzRender(); } } }, [o[1]]));
     });
+    if (wz.auto) wz.range = pickRange(wz);
     $('wzAll').hidden = !Object.keys(wz.off).length;
     var rb = $('wzRange'); rb.textContent = '';
     RANGES.forEach(function (r) {
       rb.appendChild(h('button', { type: 'button', 'aria-pressed': r[0] === wz.range ? 'true' : 'false', on: { click: function () { wz.range = r[0]; wz.auto = false; wz.seen = {}; wzRender(); } } }, [r[1]]));
     });
-    wzFill();
-    wzChips();
-    var p = wz.pool, km = (wz.range / 1000) + ' 公里內', place = state.anchorLabel === GPS_LABEL ? '你附近 ' : '「' + state.anchorLabel + '」';
-    var allOff = Object.keys(p.types).length && Object.keys(p.types).every(function (k) { return wz.off[k]; }), txt;
-    if (allOff) txt = '每一種都點掉了，留一種想吃的吧。';
-    else if (p.ok.length) txt = place + km + (base.now ? '，現在去來得及吃的有 ' : '，' + base.label + ' 會開著的有 ') + p.ok.length + ' 家。';
-    else txt = place + km + '沒有確認' + (base.now ? '現在有開' : base.label + ' 有開') + '的店' + (p.unk.length && wz.unk ? '，轉盤上這些要先查營業時間。' : p.unk.length ? '。可以放寬距離，或勾選下面那一項。' : wz.range < 10000 ? '。可以放寬距離試試。' : '。');
-    $('wzStatus').textContent = txt;
-    $('wzUnkRow').hidden = !p.unk.length;
-    $('wzUnk').checked = wz.unk;
-    $('wzUnkText').textContent = '也加入 ' + p.unk.length + ' 家沒有營業時間資料的店（轉到請先查一下）';
-    $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzLine').hidden = false;
-    $('wzGo').disabled = $('wzHub').disabled = !wz.slices.length;
-    $('wzGo').textContent = '轉一下';
+    wzDeal(); wzChips();
+    $('wzSure').checked = wz.sure;
+    $('wzSureNote').textContent = '附近確定有開的有 ' + wz.pool.ok.length + ' 家，另有 ' + wz.pool.unk.length + ' 家沒有營業時間資料';
   }
   // Only types with a shop in range get a chip. Folded, they take two rows; 更多 opens the full list.
   function wzChips() {
@@ -656,17 +800,17 @@ var rb = $('rates'); rb.textContent = '';
     var btns = list.map(function (k) {
       var hold = null, held = false;
       function stop() { clearTimeout(hold); }
-      return kb.appendChild(h('button', { type: 'button', 'aria-pressed': wz.off[k] ? 'false' : 'true', class: wz.off[k] ? 'off' : null, on: {
+      return kb.appendChild(h('button', { type: 'button', 'aria-pressed': wz.off[k] ? 'false' : 'true', on: {
         click: function () { if (held) { held = false; return; } if (wz.off[k]) delete wz.off[k]; else wz.off[k] = 1; wz.seen = {}; wzRender(); },
         // press and hold: only this kind
         pointerdown: function () { held = false; stop(); hold = setTimeout(function () { held = true; wz.off = {}; TYPES.forEach(function (x) { if (x !== k) wz.off[x] = 1; }); wz.seen = {}; wzRender(); }, 480); },
         pointerup: stop, pointerleave: stop, pointercancel: stop, contextmenu: function (e) { e.preventDefault(); }
-      } }, [k]));
+      } }, [h('i', { text: EMO[k] }), k === '其他餐廳' ? '餐廳' : k]));
     });
     if (btns.length < 2) return;
     var more = kb.appendChild(h('button', { type: 'button', class: 'more', 'aria-expanded': wz.more ? 'true' : 'false', on: { click: function () { wz.more = !wz.more; wzChips(); } } }, [wz.more ? '收起' : '更多']));
     var tall = btns[0].offsetHeight, hid = 0;
-    function fits(el) { return el.offsetTop - kb.offsetTop < tall * 1.8; }   // in the first two rows (the sheet itself moves as it shrinks)
+    function fits(el) { return el.offsetTop - kb.offsetTop < tall * 1.8; }   // in the first two rows
     if (fits(btns[btns.length - 1])) { more.remove(); return; }
     if (wz.more) return;
     // The first to fold are the types with the fewest shops; the ones you singled out (tapped away, or the only ones left) stay.
@@ -674,64 +818,12 @@ var rb = $('rates'); rb.textContent = '';
     var order = list.map(function (t, i) { return { i: i, r: types[t] + (!!wz.off[t] === few && offN ? 1e6 : 0) }; }).sort(function (x, y) { return x.r - y.r; });
     while (hid < order.length - 1 && !fits(more)) { btns[order[hid].i].hidden = true; hid++; more.textContent = '更多 ' + hid + ' 種'; }
   }
-  // Pick the distance the wheel starts with.
-  function wzAuto() {
-    if (!wz.auto) return;
-    // walking distance only when it gives a real choice; otherwise ride, and go far only when even that finds hardly anything
-    var n = RANGES.map(function (r) { return wzPool(r[0]).ok.length; });
-    wz.range = RANGES[n[0] >= 8 || (n[0] >= 3 && n[1] === n[0]) ? 0 : n[1] >= 3 || n[2] < 3 ? 1 : 2][0];
-  }
   function wzOpen() {
-    wzMeal(currentMeal()); wz.more = false; wz.busy = false; $('wzBox').classList.remove('busy');
-    $('wheel').hidden = false;   // shown first: the chips are folded by measuring them
-    wzAuto(); wzRender();
+    wzMeal(currentMeal()); wz.more = false; wz.busy = false; $('wheel').classList.remove('busy'); $('wzGo').textContent = '轉一下';
+    $('wheel').hidden = false; $('wzResult').hidden = true; $('wzTop').hidden = $('wzMore').hidden = false; $('wheel').scrollTop = 0;   // shown first: the chips are folded by measuring them
+    wzRender();
+    open(function () { wz.turn = null; wz.busy = false; $('wheel').hidden = true; });
     $('wzGo').focus({ preventScroll: true });
-  }
-  function wzClose() { $('wheel').hidden = true; $('wheelBtn').focus(); }
-  function wzSpin() {
-    var n = wz.slices.length;
-    if (wz.busy || !n) return;
-    wz.busy = true; wz.spun = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzLine').hidden = false; $('wzUnkRow').hidden = !wz.pool.unk.length;
-    $('wzGo').disabled = $('wzHub').disabled = true; $('wzGo').textContent = '轉轉轉…';
-    var i = Math.floor(Math.random() * n), step = 360 / n, mid = (i + 0.5) * step + (Math.random() - 0.5) * step * 0.6;
-    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // The pointer sits at the top (270 degrees); keep turning the same way, at least five full turns.
-    var target = 270 - mid, turns = Math.ceil((wz.rot - target) / 360) + 5;
-    wz.rot = target + turns * 360;
-    $('wzSvg').style.transform = 'rotate(' + wz.rot.toFixed(2) + 'deg)';
-    var won = wz.slices[i];
-    setTimeout(function () { wz.busy = false; $('wzBox').classList.remove('busy'); wzShow(won); }, still ? 250 : SPIN_MS + 150);
-  }
-  function wzShow(o) {
-    wz.pick = o;
-    var s = o.s, v = stars(s), box = $('wzResult'), base = wzWhen(); box.textContent = '';
-    var city = CITIES.filter(function (c) { return c.key === o.c; })[0];
-    var line = [s.dish || (o.k === '其他餐廳' ? '餐廳' : o.k), (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d), o.tr.how + '約 ' + o.tr.min + ' 分'].join('・');
-    var hours;
-    if (!o.hi) hours = h('p', { class: 'wz-hours warn', text: '沒有這家的營業時間資料，出發前請先查 Google 地圖。' });
-    else if (o.hi.open) hours = h('p', { class: 'wz-hours', text: (base.now ? '到的時候有開' : base.label + ' 有開') + '，營業到 ' + o.hi.close + '。' });
-    else hours = h('p', { class: 'wz-hours', text: o.hi.opens + ' 開門，營業到 ' + o.hi.close + '。' });
-    var score = [];
-    if (v != null) { score.push(h('b', { class: 'num', text: v.toFixed(1) })); score.push(starBar(v)); }
-    if (s.pos) score.push(h('span', { class: 'good', text: '高分 ' + s.pos }));
-    if (s.neg) score.push(h('span', { class: 'low', text: '低分 ' + s.neg }));
-    if (!s.m.length) score.push(h('span', { class: 'bad', text: '網友推薦，還沒有評論' }));
-    var q = encodeURIComponent(s.n + ' ' + city.full + (s.d ? ' ' + s.d : ''));
-    box.appendChild(h('p', { class: 'wz-kicker', text: '就吃這家' }));
-    box.appendChild(h('h3', { text: s.n }));
-    box.appendChild(h('p', { class: 'wz-meta', text: line }));
-    if (score.length) box.appendChild(h('div', { class: 'score' }, score));
-    box.appendChild(hours);
-    if (o.hi) box.appendChild(h('p', { class: 'wz-src', text: '營業時間來自 ' + hoursSource(s) + '，可能已變動。' }));
-    box.appendChild(h('div', { class: 'wz-acts' }, [
-      h('button', { type: 'button', class: 'primary', text: '好，看這家', on: { click: function () { wzClose(); if (o.c !== state.city.key) setCity(o.c, true); openDetail(s.id, true); } } }),
-      h('button', { type: 'button', class: 'ghost', text: '再轉一次', on: { click: wzAgain } }),
-      h('a', { class: 'ghost', href: 'https://www.google.com/maps/search/?api=1&query=' + q, target: '_blank', rel: 'noopener', text: 'Google 地圖' })
-    ]));
-    box.hidden = false; $('wzGo').hidden = true; $('wzLine').hidden = true; $('wzUnkRow').hidden = true;
-    $('wzGo').disabled = $('wzHub').disabled = false;
-    if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* not allowed */ } }
-    if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
   }
 
   // An app on the home screen is resumed rather than reloaded, and the host lets phones keep old files for a while.
@@ -740,7 +832,7 @@ var rb = $('rates'); rb.textContent = '';
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || !j.v || j.v === VER) return;
       if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.update(); }).catch(function () { /* not available */ });
-      if ($('wheel').hidden && $('about').hidden) location.reload();
+      if (!layers.length) location.reload();
     }).catch(function () { /* offline: keep what is on screen */ });
   }
 
@@ -749,36 +841,34 @@ var rb = $('rates'); rb.textContent = '';
   function standalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
   function isIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function renderInstall() {
-    var b = $('installBox'); if (!b) return;
-    b.textContent = '';
-    if (!SITE || standalone()) { b.hidden = true; return; }
-    b.hidden = false;
+    var b = $('installBox'); b.textContent = '';
+    b.hidden = standalone(); if (b.hidden) return;
     b.appendChild(h('h3', { text: '裝成 App' }));
     if (installEvt) {
       b.appendChild(h('p', { text: '裝到手機桌面，之後點圖示就能全螢幕打開。' }));
-      b.appendChild(h('button', { type: 'button', class: 'primary', text: '安裝美食指南', on: { click: function () { var e = installEvt; installEvt = null; e.prompt(); if (e.userChoice) e.userChoice.then(renderInstall, renderInstall); } } }));
+      b.appendChild(h('button', { type: 'button', class: 'primary', text: '安裝巷口轉轉', on: { click: function () { var e = installEvt; installEvt = null; e.prompt(); if (e.userChoice) e.userChoice.then(renderInstall, renderInstall); } } }));
     } else if (isIOS()) {
-      b.appendChild(h('p', { text: 'iPhone 請用 Safari 打開這個網站，按下方中間的分享鍵，往下找到「加入主畫面」，再按「新增」。桌面就會多一個美食指南的圖示。' }));
+      b.appendChild(h('p', { text: 'iPhone 請用 Safari 打開這個網站，按下方的分享鍵，往下找到「加入主畫面」，再按「新增」。桌面就會多一個巷口轉轉的圖示。之前裝過「美食指南」的，把舊圖示刪掉重新加一次，名字和圖示才會換新。' }));
     } else {
       b.appendChild(h('p', { text: '請用 Chrome 打開，在右上角選單選「安裝應用程式」或「加到主畫面」。' }));
     }
   }
   function openAbout() {
-    renderInstall(); $('about').hidden = false;
-    try { $('aboutClose').focus({ preventScroll: true }); } catch (e) { $('aboutClose').focus(); }
-    $('about').firstElementChild.scrollTop = 0;
+    if (!$('about').hidden) return;
+    renderAbout(); renderInstall(); $('about').hidden = false; $('about').firstElementChild.scrollTop = 0;
+    open(function () { $('about').hidden = true; });
   }
   function installTip() {
-    if (!SITE || standalone()) return;
+    if (standalone()) return;
     var seen = 0; try { seen = +localStorage.getItem('meishi-tip') || 0; } catch (e) { /* storage may be unavailable */ }
     if (seen >= 3) return;
     try { localStorage.setItem('meishi-tip', String(seen + 1)); } catch (e) { /* storage may be unavailable */ }
     var tip = h('div', { class: 'tip', id: 'installTip' }, [
       h('span', { text: '加到主畫面，就能像 App 一樣打開。' }),
       h('button', { type: 'button', class: 'link', text: '怎麼裝', on: { click: openAbout } }),
-      h('button', { type: 'button', class: 'link', 'aria-label': '不再提示', text: '✕', on: { click: function () { tip.remove(); try { localStorage.setItem('meishi-tip', '9'); } catch (e) { /* storage may be unavailable */ } } } })
+      h('button', { type: 'button', class: 'x', 'aria-label': '不再提示', text: '✕', on: { click: function () { tip.remove(); try { localStorage.setItem('meishi-tip', '9'); } catch (e) { /* storage may be unavailable */ } } } })
     ]);
-    $('listView').insertBefore(tip, $('listView').firstChild);
+    $('listView').appendChild(tip);
   }
 
   // ---------- sheet + about ----------
@@ -786,29 +876,28 @@ var rb = $('rates'); rb.textContent = '';
     state.sheet = v;
     document.body.classList.toggle('sheet-big', v === 'big');
     document.body.classList.toggle('sheet-small', v === 'small');
-    if (map) setTimeout(function () { map.resize(); }, 60);
   }
   function renderAbout() {
-    var shops = 0, arts = 0, posts = 0, com = 0, pf = {};
-    state.data.cities.forEach(function (c) { shops += c.shops.length; c.shops.forEach(function (s) { com += s.m.length; }); c.articles.forEach(function (a) { if (a.via === POST) posts++; else { arts++; pf[a.pf] = (pf[a.pf] || 0) + 1; } }); });
-    var pfs = Object.keys(pf).sort(function (a, b) { return pf[b] - pf[a]; }).map(function (k) { return k + ' ' + pf[k] + ' 篇'; }).join('、');
-    var b = $('aboutBody');
-    var withHours = 0; state.data.cities.forEach(function (c) { c.shops.forEach(function (s) { if (s.h) withHours++; }); });
-    b.appendChild(h('p', { text: '目前收錄六都 ' + shops + ' 家店、' + com + ' 則網友留言，留言來自 ' + arts + ' 篇新聞報導轉述的討論（' + pfs + '）' + (posts ? '，以及 ' + posts + ' 篇網友自己寫的分享文' : '') + '。' }));
-    b.appendChild(h('ul', null, [
-      h('li', { text: '收的是網友和小型美食帳號自己吃過的推薦，不收業配、網美打卡文，也不收媒體自己挑的名單。' }),
-      h('li', { text: '少數地區（例如內湖、東湖）新聞沒有轉述網友討論，改收一般網友在 PopDaily、方格子寫的分享文，一篇對一家店算一則評論，出處會標明是分享文。' }),
-      h('li', { text: '網友留言多半沒有打星，所以依內容分成兩種：推薦、覺得好吃的算高分（4 到 5 分），不推、覺得普通或還好的算低分（3 分以下）。有褒有貶的列在「其他提到」，不計分。' }),
-      h('li', { text: '星等是把高分算 5 分、低分算 1 分，再加上 2 票 3 分取平均。評論不到 ' + ENOUGH + ' 則的不給星等。這不是 Google 的評分，Google 的星等與評論請按店家頁的按鈕查看。' }),
-      h('li', { text: '評論滿 ' + ENOUGH + ' 則、而且低分比高分多的店，預設不顯示，點「低分店」可以看到。' }),
-      h('li', { text: '地圖上紅色是高分較多的店，灰色是低分較多的店，空心圓是網友推薦但還沒有評論的店。' }),
-      h('li', { text: '這一版讀的是新聞對討論串的轉述，還不是 PTT、Dcard、Threads 的原始留言，所以每家店的推薦則數偏少。' }),
-      h('li', { text: '留言者有自稱在地人或常客時，會標上「自稱在地人」；沒有標的只代表報導沒有提到。' }),
-      h('li', { text: '引言是摘錄，可能和原文略有出入，請點出處看報導。' }),
-      h('li', { text: '多數討論在 2015 到 2026 年之間，店家可能已經搬遷或歇業。' }),
-      h('li', { text: '「今天吃什麼」轉盤只會轉到查得到營業時間、而且你到的時候還開著至少 40 分鐘的店（火鍋、燒肉、牛排和吃到飽算 60 分鐘）。目前 ' + withHours + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動；其他店要勾選才會加入轉盤。' }),
-      h('li', { text: '店家位置是用店名比對 Overture Maps 與 OpenStreetMap 的公開資料；只知道在哪個市場或夜市的，標為大概位置；對不到的只列在清單。' })
-    ]));
+    var shops = 0, arts = 0, posts = 0, com = 0, hrs = 0, pf = {}, b = $('aboutBody');
+    if (b.firstChild) return;
+    state.data.cities.forEach(function (c) { shops += c.shops.length; c.shops.forEach(function (s) { com += s.m.length; if (s.h) hrs++; }); c.articles.forEach(function (a) { if (a.via === POST) posts++; else { arts++; pf[a.pf] = (pf[a.pf] || 0) + 1; } }); });
+    var pfs = Object.keys(pf).sort(function (x, y) { return pf[y] - pf[x]; }).map(function (k) { return k + ' ' + pf[k] + ' 篇'; }).join('、');
+    function sec(t, ps) { b.appendChild(h('h3', { text: t })); ps.forEach(function (p) { b.appendChild(typeof p === 'string' ? h('p', { text: p }) : p); }); }
+    sec('資料怎麼來的', ['目前有六都 ' + shops + ' 家店、' + com + ' 則網友留言。留言來自 ' + arts + ' 篇新聞報導轉述的討論（' + pfs + '），以及 ' + posts + ' 篇網友自己寫的分享文。',
+      '收的是網友和小型美食帳號自己吃過的推薦，不收業配、網美打卡文，也不收媒體自己挑的名單。這裡讀的是報導對討論串的轉述，不是 PTT、Dcard、Threads 的原始留言，所以每家店的則數偏少。引言是摘錄，可能和原文略有出入，請點出處查看。',
+      '多數討論在 2015 到 2026 年之間，店家可能已經搬遷或歇業。']);
+    sec('星等怎麼算', ['網友留言多半沒有打星，所以依內容分：推薦、好吃算高分（4 到 5 分），不推、普通、還好算低分（3 分以下）。有褒有貶的不計分。',
+      '高分算 5 分、低分算 1 分，再加上 2 票 3 分取平均。不到 ' + ENOUGH + ' 則評論不給星等。滿 ' + ENOUGH + ' 則而且低分比高分多的店預設不顯示，在評價選單選「低分店」可以看到。這不是 Google 的評分。',
+      '地圖上黃色外框是網友推薦的店，紅色外框是低分較多的店，灰色外框是還沒有評論的店。']);
+    sec('圓桌怎麼轉', ['先放確定來得及吃的店：你到的時候還開著至少 40 分鐘，火鍋、燒肉、牛排和吃到飽算 60 分鐘。不到 12 家時，用附近沒有營業時間資料的店補滿，盤子上會有「?」，被轉到的機會也只有一半。',
+      '目前 ' + hrs + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動。']);
+    sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。']);
+    var ul = h('ul'), det = h('details', { class: 'credits' }, [h('summary', { text: '照片出處' }), ul]);
+    sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍，都裁切、縮小過。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
+    det.addEventListener('toggle', function () {
+      if (!det.open || ul.firstChild) return;
+      loadCredits().then(function (c) { Object.keys(c).forEach(function (k) { var p = c[k]; ul.appendChild(h('li', null, [h('a', { href: p[1], target: '_blank', rel: 'noopener', text: p[2] || '照片' }), '，' + p[0] + '，', h('a', { href: p[4], target: '_blank', rel: 'noopener', text: p[3] })])); }); });
+    });
   }
 
   // ---------- boot ----------
@@ -816,69 +905,83 @@ var rb = $('rates'); rb.textContent = '';
     state.data = data;
     // An earlier version kept a private list in the browser; it is no longer used, so clear it and drop the old link's key.
     try { localStorage.removeItem('meishi-mine-v1'); } catch (e) { /* storage may be unavailable */ }
-    if (/[#&]mine=/.test(location.hash || '') && window.history && history.replaceState) history.replaceState(null, '', location.pathname + location.search);
-    renderCities(); renderAbout();
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* not allowed */ }
+    CITIES.forEach(function (c) {
+      c.data = data.cities.filter(function (d) { return d.key === c.key; })[0];
+      $('citySel').appendChild(h('option', { value: c.key, text: c.name }));
+    });
     var sv = saved();
-    var key = CITIES.some(function (c) { return c.key === sv.city; }) ? sv.city : 'tainan';
+    var key = CITIES.some(function (c) { return c.key === sv.city; }) ? sv.city : 'taipei';
     var c0 = CITIES.filter(function (c) { return c.key === key; })[0];
     var okAnchor = sv.anchor && sv.anchor.length === 2 && isFinite(sv.anchor[0]) && isFinite(sv.anchor[1]) && sv.label;
     state.anchor = okAnchor ? sv.anchor : [c0.lm[0][1], c0.lm[0][2]];
     state.anchorLabel = okAnchor ? sv.label : c0.lm[0][0];
     state.city = c0;
-    state.city.data = data.cities.filter(function (c) { return c.key === c0.key; })[0];
     initMap();
     setCity(key, true);
 
+    $('citySel').addEventListener('change', function () { setCity($('citySel').value, false); });
     $('landmark').addEventListener('change', function () {
       var v = $('landmark').value;
       if (v === 'gps') { locate(true); return; }
       if (v === 'custom') { if (map) { var c = map.getCenter(); setAnchor([c.lng, c.lat], '自訂位置', false); } return; }
       var l = state.city.lm[+v]; setAnchor([l[1], l[2]], l[0], true);
     });
-    $('hereBtn').addEventListener('click', function () { if (!map) return; var c = map.getCenter(); setAnchor([c.lng, c.lat], '自訂位置', false); state.sort = 'dist'; showList(); renderList(); });
-    $('sortDist').addEventListener('click', function () { state.sort = 'dist'; renderList(); });
-    $('sortStar').addEventListener('click', function () { state.sort = 'star'; state.shown = PAGE; renderList(); });
-    $('sortRec').addEventListener('click', function () { state.sort = 'rec'; state.shown = PAGE; renderList(); });
+    $('hereBtn').addEventListener('click', function () { var c = map.getCenter(); state.sort = 'dist'; setAnchor([c.lng, c.lat], '自訂位置', false); if (!$('detailView').hidden) back(); $('listView').scrollTop = 0; });
+    $('rateSel').addEventListener('change', function () { state.rate = $('rateSel').value; refilter(); });
+    $('sortSel').addEventListener('change', function () { state.sort = $('sortSel').value; state.shown = PAGE; renderList(); });
     $('grip').addEventListener('click', function () { setSheet(state.sheet === 'mid' ? 'big' : state.sheet === 'big' ? 'small' : 'mid'); });
+    dragSheet();
     $('aboutBtn').addEventListener('click', openAbout);
-    $('aboutClose').addEventListener('click', function () { $('about').hidden = true; $('aboutBtn').focus(); });
-    $('about').addEventListener('click', function (e) { if (e.target === $('about')) $('about').hidden = true; });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { $('about').hidden = true; if (!$('wheel').hidden && !wz.busy) wzClose(); } });
-    $('wheelBtn').addEventListener('click', wzOpen);
-    $('wheelClose').addEventListener('click', function () { if (!wz.busy) wzClose(); });
-    $('wheel').addEventListener('click', function (e) { if (e.target === $('wheel') && !wz.busy) wzClose(); });
+    $('aboutClose').addEventListener('click', back);
+    $('about').addEventListener('click', function (e) { if (e.target === $('about')) back(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !wz.busy) back(); });
+    $('wheelBtn').addEventListener('click', wzOpen); $('hero').addEventListener('click', wzOpen);
+    $('wheelClose').addEventListener('click', back);
     $('wzGo').addEventListener('click', wzSpin); $('wzHub').addEventListener('click', wzSpin);
+    wzHand();
     $('wzAll').addEventListener('click', function () { wz.off = {}; wz.seen = {}; wzRender(); });
     $('wzSwap').addEventListener('click', wzSwap);
-    $('wzUnk').addEventListener('change', function () { wz.unk = $('wzUnk').checked; wz.seen = {}; try { localStorage.setItem('meishi-unk', wz.unk ? '1' : '0'); } catch (e) { /* private mode */ } wzRender(); });
-    renderInstall(); installTip();
+    $('wzSure').addEventListener('change', function () { wzSure($('wzSure').checked); wz.seen = {}; wz.auto = true; wzRender(); });
+    window.addEventListener('resize', function () { if (!$('wheel').hidden && !wz.busy) wzPlace(); });
+    // The button in the header steps in when the card above the list is out of sight.
+    if (window.IntersectionObserver) new IntersectionObserver(function (es) { $('wheelBtn').classList.toggle('rest', es[es.length - 1].isIntersecting); }, { threshold: 0.4 }).observe($('hero'));
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      if (mq.addEventListener) mq.addEventListener('change', function () { if (!map) return; var c = map.getCenter(), z = map.getZoom(); map.remove(); map = null; loadedTiles = {}; mapReady = false; initMap(); if (map) { map.jumpTo({ center: c, zoom: z }); if (state.sel) map.once('load', function () { setSel(state.sel); }); } });
+    }
+    installTip();
     window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvt = e; renderInstall(); });
     window.addEventListener('appinstalled', function () { installEvt = null; renderInstall(); var t = $('installTip'); if (t) t.remove(); });
-    if (SITE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { /* the site still works without it */ });
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { /* the site still works without it */ });
     var hiddenAt = 0;
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) { hiddenAt = Date.now(); return; }
-      if (SITE && VER && hiddenAt && Date.now() - hiddenAt > 10 * 60000) checkUpdate();
+      if (VER && hiddenAt && Date.now() - hiddenAt > 10 * 60000) checkUpdate();
+      if (gps.ok && state.anchorLabel === GPS_LABEL && Date.now() - gps.last > 120000 && !layers.length) locate(false);
     });
     if (gpsAvailable()) {
-      $('gpsBtn').hidden = false; $('gpsBtn').textContent = '用 GPS 定位';
+      $('gpsBtn').hidden = false;
       $('gpsBtn').addEventListener('click', function () { locate(true); });
-      // Opening the site asks for the position right away, so the first screen is already "what is near me".
-      if (SITE) {
-        locate(false);
-        document.addEventListener('visibilitychange', function () {
-          if (!document.hidden && gps.ok && state.anchorLabel === GPS_LABEL && Date.now() - gps.last > 120000) locate(false);
-        });
-      }
+      locate(false);   // ask right away, so the first screen is already "what is near me"
     }
+  }
+  // The handle can be dragged as well as tapped.
+  function dragSheet() {
+    var g = $('grip'), y0 = null, moved = 0;
+    g.addEventListener('pointerdown', function (e) { y0 = e.clientY; moved = 0; try { g.setPointerCapture(e.pointerId); } catch (x) { /* fine without */ } });
+    g.addEventListener('pointermove', function (e) { if (y0 != null) moved = e.clientY - y0; });
+    g.addEventListener('pointerup', function () {
+      if (y0 == null) return; y0 = null;
+      if (Math.abs(moved) < 24) return;
+      var o = ['small', 'mid', 'big'], i = o.indexOf(state.sheet) + (moved < 0 ? 1 : -1);
+      setSheet(o[Math.max(0, Math.min(2, i))]); g.dataset.drag = '1'; setTimeout(function () { delete g.dataset.drag; }, 60);
+    });
+    g.addEventListener('click', function (e) { if (g.dataset.drag) { e.stopImmediatePropagation(); } }, true);
   }
 
   // ---------- GPS ----------
-  // An embedded page is not given location access, so GPS is offered only when the page is opened directly.
-  function gpsAvailable() {
-    var framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
-    return !framed && !!navigator.geolocation;
-  }
+  function gpsAvailable() { return !!navigator.geolocation; }
   function toast(text, ms) {
     var t = $('toast');
     if (!t) { t = h('div', { id: 'toast', class: 'toast', role: 'status' }); $('mapWrap').appendChild(t); }
@@ -890,16 +993,16 @@ var rb = $('rates'); rb.textContent = '';
     var best = null, bd = 1e12;
     CITIES.forEach(function (c) {
       c.lm.forEach(function (l) { var d = dist(ll, [l[1], l[2]]); if (d < bd) { bd = d; best = c; } });
-      var cd = state.data.cities.filter(function (x) { return x.key === c.key; })[0];
-      (cd ? cd.shops : []).forEach(function (s) { if (s.x != null) { var d = dist(ll, [s.x, s.y]); if (d < bd) { bd = d; best = c; } } });
+      c.data.shops.forEach(function (s) { if (s.x != null) { var d = dist(ll, [s.x, s.y]); if (d < bd) { bd = d; best = c; } } });
     });
     return { city: best, d: bd };
   }
   function locate(manual) {
     if (gps.busy || !gpsAvailable()) return;
-    gps.busy = true; $('gpsBtn').textContent = '定位中…';
+    gps.busy = true; $('gpsBtn').classList.add('busy');
+    function done() { gps.busy = false; $('gpsBtn').classList.remove('busy'); }
     navigator.geolocation.getCurrentPosition(function (p) {
-      gps.busy = false; gps.ok = true; gps.last = Date.now(); $('gpsBtn').textContent = '重新定位';
+      done(); gps.ok = true; gps.last = Date.now();
       var ll = [p.coords.longitude, p.coords.latitude], n = nearestCity(ll);
       if (!n.city || n.d > 30000) {
         toast('你現在的位置不在六都的資料範圍內，先顯示' + state.city.name + '。');
@@ -907,19 +1010,19 @@ var rb = $('rates'); rb.textContent = '';
         return;
       }
       if (n.city.key !== state.city.key) { state.anchor = ll; state.anchorLabel = GPS_LABEL; setCity(n.city.key, true); }
-      state.sort = 'dist'; showList();
+      if (state.sort !== 'dist') state.sort = 'dist';
       setAnchor(ll, GPS_LABEL, true);
       if (p.coords.accuracy > 300) toast('定位誤差約 ' + Math.round(p.coords.accuracy / 50) * 50 + ' 公尺，可以拖曳藍色圓點修正。', 5000);
     }, function (err) {
-      gps.busy = false; $('gpsBtn').textContent = '用 GPS 定位';
-      if (state.anchorLabel === GPS_LABEL) setAnchor(state.anchor, state.anchorLabel, false);
+      done();
+      setAnchor(state.anchor, state.anchorLabel === GPS_LABEL ? '自訂位置' : state.anchorLabel, false);
       if (err && err.code === 1) { if (manual) toast('沒有拿到定位權限。請到 iPhone 的「設定 > 隱私權與安全性 > 定位服務」確認瀏覽器可以使用位置，再按一次。', 9000); }
-      else toast('暫時抓不到位置，請稍後再按一次「用 GPS 定位」。');
+      else toast('暫時抓不到位置，請稍後再按一次定位鍵。');
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: manual ? 0 : 30000 });
   }
 
   fetch('shops.json' + (VER ? '?v=' + VER : '')).then(function (r) { if (!r.ok) throw new Error('data ' + r.status); return r.json(); }).then(boot).catch(function (e) {
-    $('mapMsg').textContent = '資料沒有載入成功，請重新整理頁面';
+    $('mapMsg').textContent = '資料沒有載入成功，請重新整理頁面'; console.error(e);
     $('list').appendChild(h('li', { class: 'empty', text: '資料沒有載入成功（' + e.message + '）' }));
   });
 })();

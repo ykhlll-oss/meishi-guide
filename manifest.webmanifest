@@ -1,7 +1,7 @@
 {
- "name": "美食指南",
- "short_name": "美食指南",
- "description": "在地人點名的店，打開就看附近。",
+ "name": "巷口轉轉",
+ "short_name": "巷口轉轉",
+ "description": "不知道吃什麼就轉一下。在地人和網友推薦的台灣美食地圖，打開就看附近。",
  "lang": "zh-Hant",
  "id": "./",
  "start_url": "./",
@@ -12,8 +12,8 @@
   "navigation"
  ],
  "display": "standalone",
- "background_color": "#f7f8f5",
- "theme_color": "#ffffff",
+ "background_color": "#191715",
+ "theme_color": "#191715",
  "icons": [
   {
    "src": "icons/icon-192.png",
@@ -26,7 +26,7 @@
    "type": "image/png"
   },
   {
-   "src": "icons/icon-512.png",
+   "src": "icons/icon-mask.png",
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"

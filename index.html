@@ -1,44 +1,54 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-site="1" data-v="2c0a260510ab">
+<html lang="zh-Hant" data-v="c59e2ea246ab">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>美食指南</title>
-<meta name="description" content="在地人推薦的台灣美食地圖：打開就用 GPS 找附近被網友點名的店，看得到網友星等、高分與低分評論。">
+<title>巷口轉轉</title>
+<meta name="description" content="不知道吃什麼就轉一下。在地人和網友推薦的台灣美食地圖，打開就看附近。">
 <meta name="robots" content="noindex">
+<meta property="og:title" content="巷口轉轉">
+<meta property="og:description" content="不知道吃什麼就轉一下。在地人和網友推薦的台灣美食地圖，打開就看附近。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ykhlll-oss.github.io/meishi-guide/">
+<meta property="og:image" content="https://ykhlll-oss.github.io/meishi-guide/cover.jpg?v=c59e2ea246ab">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=c59e2ea246ab">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=c59e2ea246ab">
+<link rel="preload" href="f/head.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="美食指南">
+<meta name="apple-mobile-web-app-title" content="巷口轉轉">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1b2320" media="(prefers-color-scheme: dark)">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#191715" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="f/font.css?v=c59e2ea246ab">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=2c0a260510ab">
+<link rel="stylesheet" href="style.css?v=c59e2ea246ab">
 </head>
 <body>
 <div id="app">
   <header id="top">
-    <div class="brand">
-      <h1>美食指南</h1>
-      <p class="tag">在地人點名的店</p>
-      <button id="wheelBtn" class="spinbtn" type="button" aria-haspopup="dialog">今天吃什麼</button>
-      <button id="aboutBtn" class="ghost" type="button" aria-haspopup="dialog">說明</button>
-    </div>
-    <nav id="cities" class="chips" aria-label="城市"></nav>
+    <h1 class="brand">
+      <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" class="m-table"/><g class="m-plates"><circle cx="24" cy="8.6" r="5.4"/><circle cx="37.3" cy="16.3" r="5.4"/><circle cx="37.3" cy="31.7" r="5.4"/><circle cx="24" cy="39.4" r="5.4"/><circle cx="10.7" cy="31.7" r="5.4"/><circle cx="10.7" cy="16.3" r="5.4"/></g><circle cx="24" cy="24" r="7" class="m-hub"/></svg>
+      巷口轉轉
+    </h1>
+    <button id="wheelBtn" class="pill" type="button" aria-haspopup="dialog">今天吃什麼</button>
+    <button id="aboutBtn" class="round" type="button" aria-haspopup="dialog" aria-label="關於這些資料">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg>
+    </button>
   </header>
 
   <div id="mapWrap">
     <div id="map" role="application" aria-label="地圖"></div>
     <div id="mapMsg" class="mapmsg">地圖載入中…</div>
-    <div class="mapctl">
-      <button id="hereBtn" type="button" title="把畫面中央設為我的位置">設為我的位置</button>
-      <button id="gpsBtn" type="button" hidden>定位</button>
-    </div>
+    <button id="hereBtn" class="mapmsg here" type="button" hidden>看這附近的店</button>
+    <button id="gpsBtn" class="round locate" type="button" hidden aria-label="用 GPS 定位">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="1.8" class="dot"/><path d="M12 2.5v3.3M12 18.2v3.3M2.5 12h3.3M18.2 12h3.3"/></svg>
+    </button>
     <div class="attrib">地圖資料 © OpenStreetMap 貢獻者、Overture Maps</div>
   </div>
 
@@ -46,19 +56,18 @@
     <button id="grip" type="button" aria-label="展開或收合清單"><span></span></button>
     <div id="listView">
       <div class="where">
-        <label for="landmark">我在</label>
-        <select id="landmark"></select>
-        <span id="whereNote"></span>
+        <span class="pick"><select id="citySel" aria-label="城市"></select></span>
+        <span class="pick wide"><select id="landmark" aria-label="我在哪裡"></select></span>
       </div>
-      <div id="cats" class="chips small" aria-label="類別"></div>
-      <div id="rates" class="chips small" aria-label="評價篩選"></div>
+      <button id="hero" class="hero" type="button" aria-haspopup="dialog">
+        <span class="hero-t"><strong>今天吃什麼？</strong><span id="heroSub">讓圓桌幫你選一家</span><em>轉一下</em></span>
+        <span id="heroTable" class="hero-table" aria-hidden="true"></span>
+      </button>
+      <div id="cats" class="chips" role="group" aria-label="類別"></div>
       <div class="bar">
         <strong id="count"></strong>
-        <div class="seg" role="group" aria-label="排序">
-          <button id="sortDist" type="button" aria-pressed="true">離我近</button>
-          <button id="sortStar" type="button" aria-pressed="false">星等高</button>
-          <button id="sortRec" type="button" aria-pressed="false">高分多</button>
-        </div>
+        <span class="pick small"><select id="rateSel" aria-label="評價篩選"></select></span>
+        <span class="pick small"><select id="sortSel" aria-label="排序"><option value="dist">離我近</option><option value="star">星等高</option><option value="rec">高分多</option></select></span>
       </div>
       <ol id="list"></ol>
       <p id="listFoot" class="foot"></p>
@@ -67,40 +76,51 @@
   </section>
 </div>
 
-<div id="about" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
-  <div class="modalbox">
-    <div id="installBox" class="install" hidden></div>
-    <h2 id="aboutTitle">這些資料怎麼來的</h2>
-    <div id="aboutBody"></div>
-    <button id="aboutClose" type="button" class="primary">知道了</button>
+<div id="wheel" class="wz" hidden role="dialog" aria-modal="true" aria-labelledby="wheelTitle">
+  <div id="wzBox" class="wz-box">
+    <div class="wz-head">
+      <h2 id="wheelTitle">今天吃什麼</h2>
+      <button id="wheelClose" type="button" class="round" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div id="wzTop">
+      <div id="wzMeals" class="chips" role="group" aria-label="哪一餐"></div>
+      <div id="wzTime" class="seg" role="group" aria-label="什麼時候吃" hidden></div>
+      <div id="wzStage" class="stage">
+        <div class="cone" aria-hidden="true"></div>
+        <div class="table" aria-hidden="true"></div>
+        <div id="wzPlates" class="plates"></div>
+        <button id="wzHub" class="hub" type="button" aria-label="轉一下"><span class="hub-go">轉</span><span id="wzHubPics" class="hub-pics" aria-hidden="true"></span></button>
+        <svg class="bulb" viewBox="0 0 60 64" aria-hidden="true"><path d="M30 0v20" class="b-cord"/><path d="M23.5 19h13v8h-13z" class="b-cap"/><circle cx="30" cy="42" r="15.5" class="b-glass"/><path d="M25 41l3 4 2-5 2 5 3-4" class="b-fil"/></svg>
+      </div>
+      <p id="wzNow" class="wz-now" role="status"></p>
+      <button id="wzGo" type="button" class="primary big">轉一下</button>
+    </div>
+    <div id="wzResult" class="wz-result" hidden aria-live="polite"></div>
+    <div id="wzMore">
+      <div class="wz-sec"><h3 id="wzDeck">這桌的店</h3><button id="wzSwap" class="link" type="button">換一桌</button></div>
+      <ol id="wzCards" class="cards"></ol>
+      <div id="wzLab" class="wz-sec"><h3>不想吃的點掉</h3><small>長按是只吃那一種</small><button id="wzAll" class="link" type="button" hidden>全部都可以</button></div>
+      <div id="wzKinds" class="chips wrap" role="group" aria-label="種類"></div>
+      <div class="wz-sec"><h3>走多遠</h3></div>
+      <div id="wzRange" class="seg" role="group" aria-label="距離"></div>
+      <label class="switch"><span>只轉確定有開的店<small id="wzSureNote"></small></span><input id="wzSure" type="checkbox" role="switch"></label>
+    </div>
   </div>
 </div>
 
-<div id="wheel" class="modal wheelmodal" hidden role="dialog" aria-modal="true" aria-labelledby="wheelTitle">
-  <div id="wzBox" class="modalbox wz">
+<div id="about" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+  <div class="modalbox">
     <div class="wz-head">
-      <h2 id="wheelTitle">今天吃什麼</h2>
-      <button id="wheelClose" type="button" class="ghost">關閉</button>
+      <h2 id="aboutTitle">關於巷口轉轉</h2>
+      <button id="aboutClose" type="button" class="round" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-    <div id="wzMeals" class="chips small" role="group" aria-label="哪一餐"></div>
-    <div id="wzTime" class="seg wide" role="group" aria-label="什麼時候吃" hidden></div>
-    <div id="wzLab" class="wz-lab"><span>不想吃的點掉，長按是只吃那一種</span><button id="wzAll" class="link" type="button" hidden>全部都可以</button></div>
-    <div id="wzKinds" class="chips small wrap" role="group" aria-label="種類"></div>
-    <div id="wzRange" class="seg wide" role="group" aria-label="距離"></div>
-    <div class="wz-stage">
-      <div class="wz-pointer" aria-hidden="true"></div>
-      <svg id="wzSvg" viewBox="-104 -104 208 208" role="img" aria-label="轉盤"></svg>
-      <button id="wzHub" type="button" aria-label="轉轉盤">轉</button>
-    </div>
-    <div id="wzLine" class="wz-line"><p id="wzStatus" class="wz-status" role="status"></p><button id="wzSwap" class="link" type="button" hidden>換一批</button></div>
-    <label id="wzUnkRow" class="wz-unk" hidden><input id="wzUnk" type="checkbox"><span id="wzUnkText"></span></label>
-    <div id="wzResult" class="wz-result" hidden aria-live="polite"></div>
-    <button id="wzGo" type="button" class="primary big">轉一下</button>
+    <div id="installBox" class="install" hidden></div>
+    <div id="aboutBody"></div>
   </div>
 </div>
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
-<script src="app.js?v=2c0a260510ab"></script>
+<script src="app.js?v=c59e2ea246ab"></script>
 </body>
 </html>
