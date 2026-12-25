@@ -796,7 +796,7 @@ var rb = $('rates'); rb.textContent = '';
     var withHours = 0; state.data.cities.forEach(function (c) { c.shops.forEach(function (s) { if (s.h) withHours++; }); });
     b.appendChild(h('p', { text: '目前收錄六都 ' + shops + ' 家店、' + com + ' 則網友留言，留言來自 ' + arts + ' 篇新聞報導轉述的討論（' + pfs + '）' + (posts ? '，以及 ' + posts + ' 篇網友自己寫的分享文' : '') + '。' }));
     b.appendChild(h('ul', null, [
-      h('li', { text: '收的是網友點名或推薦的店，不收網紅、業配或媒體自己挑的名單。' }),
+      h('li', { text: '收的是網友和小型美食帳號自己吃過的推薦，不收業配、網美打卡文，也不收媒體自己挑的名單。' }),
       h('li', { text: '少數地區（例如內湖、東湖）新聞沒有轉述網友討論，改收一般網友在 PopDaily、方格子寫的分享文，一篇對一家店算一則評論，出處會標明是分享文。' }),
       h('li', { text: '網友留言多半沒有打星，所以依內容分成兩種：推薦、覺得好吃的算高分（4 到 5 分），不推、覺得普通或還好的算低分（3 分以下）。有褒有貶的列在「其他提到」，不計分。' }),
       h('li', { text: '星等是把高分算 5 分、低分算 1 分，再加上 2 票 3 分取平均。評論不到 ' + ENOUGH + ' 則的不給星等。這不是 Google 的評分，Google 的星等與評論請按店家頁的按鈕查看。' }),
