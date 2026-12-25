@@ -31,6 +31,7 @@
 - 店家與評論整理自新聞報導轉述的網友討論（PTT、Dcard、Threads、Facebook 等），以及網友和小型美食帳號自己寫的分享文。引言是摘錄，可能和原文略有出入。不收業配、網美打卡文，也不收媒體自己挑的名單。
 - 星等只用這裡收集到的網友留言計算（高分算 5 分、低分算 1 分，加上 2 票 3 分取平均），不是 Google 的評分。
 - 沒有評論的店是網友推薦的口袋名單，只列店名與位置。
+- 留言提到連鎖店時，多半沒說是哪一家分店，所以顯示離你最近的那一家。
 - 每人價位是依餐點種類和公開報導估的大概範圍，不是店家公告的價格，也不是 Google 的資料。
 - 清單和圓桌上的餐點照片是**同類餐點的示意圖**，不是那家店的實拍。店家實拍只來自 Google 地圖的店家卡。
 - 營業時間來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，目前只有一部分店家有，而且可能已經變動，出發前請再確認。圓桌先放確定有開的店，不到 12 家時才用沒有營業時間的店補滿，並標上「?」。
@@ -42,5 +43,6 @@
 - 店家卡：[Google Maps Platform Places UI Kit](https://developers.google.com/maps/documentation/javascript/places-ui-kit/overview)，內容屬於 Google 與其提供者。
 - 店名字體：改自 [Chiron GoRound TC（昭源環方）](https://github.com/chiron-fonts)，只保留用到的字，依 [SIL Open Font License 1.1](f/OFL.txt) 授權。
 - 部分店家的營業時間與位置：臺南市政府觀光旅遊局 2026「臺南旅遊網店家資料」、桃園市政府觀光旅遊局 2026「桃園市消費資料（中）」，依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用。
+- 部分店家與分店的地址：財政部財政資訊中心 2026「[全國營業(稅籍)登記資料集](https://data.gov.tw/dataset/9400)」，依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用。
 - 地圖與營業時間資料 © [OpenStreetMap](https://www.openstreetmap.org/copyright) 貢獻者（ODbL）、[Overture Maps](https://overturemaps.org/)。
 - 地圖元件：[MapLibre GL JS](https://maplibre.org/)、[PMTiles](https://protomaps.com/)。

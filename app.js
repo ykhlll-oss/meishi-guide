@@ -175,13 +175,14 @@
         this.textContent = on ? '看 Google 評論' : '收起 Google 評論';
       } } }));
     }
-    if (gCards[s.id]) return show(gCards[s.id]);
+    var g = s.g;   // a chain's place changes with the anchor
+    if (gCards[g]) return show(gCards[g]);
     googleApi().then(function () {
       if (!host.isConnected || host.firstChild) return;   // left meanwhile
       var el = document.createElement('gmp-place-details'), rq = document.createElement('gmp-place-details-place-request');
-      rq.setAttribute('place', s.g); el.appendChild(rq);
+      rq.setAttribute('place', g); el.appendChild(rq);
       (s.h ? GPARTS : GHOURS).forEach(function (k) { var x = document.createElement('gmp-place-' + k); if (k === 'media') x.setAttribute('lightbox-preferred', ''); el.appendChild(x); });
-      el.addEventListener('gmp-load', function () { gCards[s.id] = el; if (el.parentNode === host) show(el); });
+      el.addEventListener('gmp-load', function () { gCards[g] = el; if (el.parentNode === host) show(el); });
       el.addEventListener('gmp-error', function () { el.remove(); });
       host.appendChild(el);
     }).catch(function () { /* the dish picture stays */ });
@@ -345,8 +346,24 @@
   }
 
   // ---------- anchor ("我的位置") ----------
+  // The comments on a chain do not say which branch they mean, so it carries all of them (s.br: position, district, address,
+  // Google place). The one nearest to the anchor stands for the shop on the map, in the list and on the wheel.
+  function nearestBranches() {
+    var moved = false;
+    CITIES.forEach(function (c) {
+      c.data.shops.forEach(function (s) {
+        if (!s.br) return;
+        var best = null, bd = Infinity;
+        s.br.forEach(function (b) { var d = dist(state.anchor, b); if (d < bd) { bd = d; best = b; } });
+        if (s.x === best[0] && s.y === best[1]) return;
+        s.x = best[0]; s.y = best[1]; s.d = best[2]; s.addr = best[3]; s.g = best[4]; moved = true;
+      });
+    });
+    return moved;
+  }
   function setAnchor(ll, label, fly) {
     state.anchor = [ll[0], ll[1]]; state.anchorLabel = label; $('hereBtn').hidden = true;
+    if (nearestBranches()) refreshMap();
     if (meMarker) meMarker.setLngLat(state.anchor);
     if (fly) viewAround(true);
     var sel = $('landmark'), found = false;
@@ -367,6 +384,7 @@
     sel.appendChild(h('option', { value: 'custom', text: '地圖上選的位置' }));
     renderFilters();
     if (!keepAnchor) { var l = state.city.lm[0]; state.anchor = [l[1], l[2]]; state.anchorLabel = l[0]; }
+    nearestBranches();
     if (map) {
       viewAround(false);
       if (mapReady) { $('mapMsg').hidden = false; $('mapMsg').textContent = '地圖載入中…'; loadTiles(state.city.tiles).then(function () { $('mapMsg').hidden = true; }).catch(function () { $('mapMsg').textContent = '底圖沒有載入成功，店家位置仍可查看'; }); }
@@ -402,7 +420,8 @@
   function row(s, d) {
     var tags = [], hi = hoursAt(s, new Date()), score = scoreLine(s);
     if (d != null) tags.push(h('span', null, [h('b', { text: (s.p === 'approx' ? '約 ' : '') + fmtDist(d) })]));
-    else tags.push(h('span', { text: s.p === 'multi' ? '有多家分店' : '位置待查' }));
+    else tags.push(h('span', { text: s.p === 'multi' ? '分店很多' : '位置待查' }));
+    if (s.br && s.br.length > 1) tags.push(h('span', { text: '最近的分店' }));
     if (s.note) tags.push(h('span', { class: 'warn', text: /重新開張/.test(s.note) ? '暫停營業' : '可能已停業' }));
     else if (hi) tags.push(h('span', { class: hi.open ? 'open' : '', text: hi.open ? '營業到 ' + hi.close : hi.opens ? hi.opens + ' 開' : s.h[(new Date().getDay() + 6) % 7].length ? '今天已打烊' : '今天公休' }));
     if (isLow(s)) tags.push(h('span', { class: 'warn', text: '低分比高分多' }));
@@ -427,7 +446,7 @@
     onMap.slice(0, state.shown).forEach(function (o) { list.appendChild(row(o.s, o.d)); });
     if (onMap.length > state.shown) more('再看 ' + Math.min(PAGE, onMap.length - state.shown) + ' 家（還有 ' + (onMap.length - state.shown) + ' 家）', function () { state.shown += PAGE; renderList(); });
     else if (off.length) {
-      list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 家還沒辦法標在地圖上（討論沒寫位置，或有多家分店）' }));
+      list.appendChild(h('li', { class: 'sep', text: '以下 ' + off.length + ' 家還沒辦法標在地圖上（討論沒寫位置，或是全國到處都有的連鎖店）' }));
       off.forEach(function (s) { list.appendChild(row(s, null)); });
     }
     var hid = state.rate === 'all' || state.rate === 's4' || state.rate === 'has' ? cityShops().filter(function (s) { return isLow(s) && (state.cat === '全部' || s.cat === state.cat) && (!state.price || s.pr === state.price); }) : [];
@@ -487,6 +506,7 @@
     var d = s.x != null ? dist(state.anchor, [s.x, s.y]) : null;
     add(h('p', { class: 'dsub', text: [kindOf(s), d != null ? (s.p === 'approx' ? '約 ' : '') + fmtDist(d) : null, d != null ? walk(d) : null].filter(Boolean).join('・') }));
     add(h('p', { class: 'dsub', text: [[s.d, s.addr].filter(Boolean).join(' ') || state.city.full, s.pr ? '每人' + price(s) + '（估計）' : null].filter(Boolean).join('・') }));
+    if (s.br && s.br.length > 1) add(h('p', { class: 'dsub', text: '這裡收錄' + state.city.name + ' ' + s.br.length + ' 家分店，這是離你最近的一家' }));
     if (s.h) { var hn = hoursAt(s, new Date()); add(h('p', { class: 'dopen' + (hn.open ? '' : ' shut') }, [h('b', { text: hn.open ? '營業中' : '休息中' }), '　今天 ' + todayHours(s)])); }
     if (s.note) add(h('p', { class: 'note alert', text: s.note }));
     if (s.mv) add(h('p', { class: 'note moved', text: s.mv }));
@@ -515,7 +535,8 @@
       add(h('p', { class: 'note ghrs', style: 'margin-top:20px', text: '營業時間看上面 Google 的資料。那裡沒有寫時間的話，可能是店家沒填，也可能已經歇業，出發前先點開 Google 地圖確認。' }));
     }
     if (s.p === 'approx') notes.push('地圖上是大概位置（' + (s.pn || '附近') + '），討論沒有寫確切地址。');
-    else if (s.p === 'multi') notes.push('這家有多家分店，留言沒有指明哪一家，所以沒有標在地圖上。');
+    else if (s.br && s.br.length > 1) notes.push('留言沒有指明是哪一家分店，各家的味道和服務可能不一樣。');
+    else if (s.p === 'multi' && !s.br) notes.push('這是全國到處都有的連鎖店，留言沒有指明哪一家，所以沒有標在地圖上。');
     else if (s.p === 'none') notes.push('討論沒有寫位置，也還對不到地圖資料' + (s.hint ? '。線索：' + s.hint : '') + '。');
     else if (s.pn && s.pn !== s.n) notes.push('地圖位置對應的店名：' + s.pn + '。');
     notes.forEach(function (t, i) { add(h('p', { class: 'note', style: i ? null : 'margin-top:20px', text: t })); });
@@ -618,6 +639,10 @@
         out.types[k] = (out.types[k] || 0) + 1;   // counted even when tapped away, so its chip stays
         if (!q.off[k]) (yes ? out.ok : out.unk).push({ s: s, c: c, d: d, tr: tr, hi: hi, k: k });
       });
+    });
+    // Near a city border a chain is listed in both cities: one plate is enough, the nearer one.
+    ['ok', 'unk'].forEach(function (g) {
+      out[g] = out[g].filter(function (o) { return !o.s.br || !out[g].some(function (x) { return x !== o && x.s.br && x.s.n === o.s.n && x.d < o.d; }); });
     });
     return out;
   }
@@ -973,7 +998,8 @@
     sec('圓桌怎麼轉', ['先放確定來得及吃的店：你到的時候還開著至少 40 分鐘，火鍋、燒肉、牛排和吃到飽算 60 分鐘。不到 12 家時，用附近沒有營業時間資料的店補滿，盤子上會有「?」，被轉到的機會也只有一半。',
       '目前 ' + hrs + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動。']);
     sec('價位怎麼來的', ['每人價位是依餐點種類和公開報導估的大概範圍，不是店家公告的價格，也不是 Google 的資料。看不出賣什麼的店沒有價位，選了預算就不會出現。']);
-    sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。']);
+    sec('地圖位置', ['用店名比對 Overture Maps 與 OpenStreetMap 的公開資料，再用財政部財政資訊中心的「全國營業(稅籍)登記資料集」核對地址（依政府資料開放授權條款第 1 版使用）。只知道在哪個市場或夜市的標為大概位置，對不到的只列在清單。',
+      '留言提到連鎖店時，多半沒說是哪一家分店，所以地圖、清單和圓桌都顯示離你最近的那一家。']);
     if (GKEY) sec('Google 的資料', [h('p', null, ['店家的實拍照片、Google 星等、評論總數、評論總結、價位，還有我們沒有查到的營業時間，由 Google 地圖提供，點開店家時才向 Google 讀取，這裡不儲存。使用時適用 ', h('a', { href: 'https://maps.google.com/help/terms_maps/', target: '_blank', rel: 'noopener', text: 'Google 地圖服務條款' }), ' 和 ', h('a', { href: 'https://policies.google.com/privacy?hl=zh-TW', target: '_blank', rel: 'noopener', text: 'Google 隱私權政策' }), '。'])]);
     var ul = h('ul'), det = h('details', { class: 'credits' }, [h('summary', { text: '照片出處' }), ul]);
     sec('照片', ['照片是同類餐點的示意圖，不是那家店的實拍。它們是 Flickr 攝影者用創用 CC 授權分享的作品，這裡都裁切、縮小過，並沿用原本的授權。對不到餐點的店用圖示代替。店名字體改自昭源環方（Chiron GoRound TC，SIL Open Font License 1.1）。', det]);
