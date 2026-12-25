@@ -450,24 +450,31 @@ var rb = $('rates'); rb.textContent = '';
 
   // ---------- wheel: 今天吃什麼 ----------
   // One tap picks a meal by the clock; the pool is shops that are open when you get there and stay open long enough to eat.
+  // Every shop carries a finer type (s.t, set by kinds/fine.py). TYPES is also the order the chips are shown in.
+  var TYPES = ['早餐店', '便當', '滷肉飯', '雞肉飯', '飯類', '麵、米粉', '牛肉麵', '拉麵', '水餃湯包', '粥與湯', '小吃', '炸雞滷味', '鵝鴨羊肉', '火鍋', '燒肉串燒', '牛排鐵板',
+    '日式', '韓式', '南洋咖哩', '港式', '西式', '中菜熱炒', '海鮮', '素食', '吃到飽', '其他餐廳', '夜市', '咖啡廳', '甜點麵包', '冰與豆花', '飲料', '酒吧'];
+  function but(list) { return TYPES.filter(function (t) { return list.indexOf(t) < 0; }); }
+  // kinds: types that suit the meal. guess: the ones still fair to suggest for it when a shop's hours are unknown.
   var MEALS = [
-    { k: 'bf', name: '早餐', from: 300, to: 600, at: 480, kinds: ['早餐', '麵食', '飯類', '湯與羹', '小吃', '咖啡廳'] },
-    { k: 'br', name: '早午餐', from: 600, to: 660, at: 630, kinds: ['早餐', '咖啡廳', '餐廳', '麵食', '飯類', '小吃'] },
-    { k: 'lu', name: '午餐', from: 660, to: 840, at: 720, kinds: ['飯類', '麵食', '湯與羹', '小吃', '火鍋燒肉', '餐廳'] },
-    { k: 'tea', name: '下午茶', from: 840, to: 1020, at: 900, kinds: ['甜點飲料', '咖啡廳', '小吃'] },
-    { k: 'di', name: '晚餐', from: 1020, to: 1260, at: 1110, kinds: ['飯類', '麵食', '湯與羹', '小吃', '火鍋燒肉', '餐廳', '夜市'] },
-    { k: 'late', name: '宵夜', from: 1260, to: 1740, at: 1320, kinds: ['小吃', '麵食', '湯與羹', '飯類', '火鍋燒肉', '甜點飲料', '夜市'] }
+    { k: 'bf', name: '早餐', from: 300, to: 600, at: 480, kinds: ['早餐店', '便當', '滷肉飯', '雞肉飯', '飯類', '麵、米粉', '牛肉麵', '水餃湯包', '粥與湯', '小吃', '鵝鴨羊肉', '南洋咖哩', '西式', '咖啡廳', '甜點麵包'],
+      guess: ['早餐店', '滷肉飯', '飯類', '麵、米粉', '水餃湯包', '粥與湯', '小吃'] },
+    { k: 'br', name: '早午餐', from: 600, to: 660, at: 630, kinds: but(['夜市', '冰與豆花', '飲料', '酒吧']), guess: but(['夜市', '冰與豆花', '飲料', '酒吧', '燒肉串燒', '炸雞滷味', '甜點麵包', '吃到飽']) },
+    { k: 'lu', name: '午餐', from: 660, to: 840, at: 720, kinds: but(['早餐店', '夜市', '甜點麵包', '冰與豆花', '飲料', '酒吧']), guess: but(['早餐店', '夜市', '甜點麵包', '冰與豆花', '飲料', '酒吧', '燒肉串燒', '炸雞滷味']) },
+    { k: 'tea', name: '下午茶', from: 840, to: 1020, at: 900, kinds: ['咖啡廳', '甜點麵包', '冰與豆花', '飲料', '小吃', '炸雞滷味', '港式', '西式'], guess: ['咖啡廳', '甜點麵包', '冰與豆花', '飲料', '小吃'] },
+    { k: 'di', name: '晚餐', from: 1020, to: 1260, at: 1110, kinds: but(['早餐店', '咖啡廳', '甜點麵包', '冰與豆花', '飲料', '酒吧']) },
+    { k: 'late', name: '宵夜', from: 1260, to: 1740, at: 1320, kinds: but(['咖啡廳', '甜點麵包', '吃到飽']), guess: ['滷肉飯', '麵、米粉', '粥與湯', '小吃', '炸雞滷味', '火鍋', '燒肉串燒', '中菜熱炒', '海鮮', '夜市', '冰與豆花', '酒吧'] }
   ];
-  var KIND_LABEL = { '飯類': '飯', '麵食': '麵', '湯與羹': '湯、粥', '甜點飲料': '甜點飲料', '早餐': '早餐店' };
+  var SLOW = ['火鍋', '燒肉串燒', '牛排鐵板', '吃到飽'];   // needs an hour before closing instead of 40 minutes
   var RANGES = [[1500, '走路就到'], [4000, '騎車可到'], [10000, '遠一點也行']];
-  var SLICES = 8, SPIN_MS = 4200;
-  var wz = { meal: null, off: {}, range: 1500, auto: true, unk: false, slices: [], rot: 0, busy: false, pick: null, used: {} };
+  var SLICES = 12, SPIN_MS = 4200;
+  // off: types tapped away; seen: shops shown in earlier batches; no: shops turned down with 再轉一次
+  var wz = { meal: null, off: {}, more: false, range: 1500, auto: true, unk: false, slices: [], rot: 0, busy: false, pick: null, seen: {}, no: {} };
+  try { wz.unk = localStorage.getItem('meishi-unk') === '1'; } catch (e) { /* private mode */ }
 
   function currentMeal() {
     var m = minOf(new Date());
     return MEALS.filter(function (x) { return (m >= x.from && m < x.to) || (x.k === 'late' && m < 300); })[0];
   }
-  function wkind(s) { return /咖啡|珈琲|cafe|café|coffee/i.test(s.n) && (s.cat === '甜點飲料' || s.cat === '餐廳' || s.cat === '早餐') ? '咖啡廳' : s.cat; }
   function travel(d) { return d <= 1200 ? { min: Math.max(2, Math.round(d / 75)), how: '步行' } : { min: Math.round(4 + d / 350), how: '騎車' }; }
   // When the meal is the one going on now, time is counted from now plus the trip; otherwise from that meal's usual hour.
   function wzWhen() {
@@ -478,19 +485,21 @@ var rb = $('rates'); rb.textContent = '';
     return { now: false, t: t, label: (tomorrow ? '明天 ' : '今天 ') + hhmm(wz.meal.at) };
   }
   function wzPool(range) {
-    var base = wzWhen(), out = { ok: [], unk: [], closed: 0 };
+    var base = wzWhen(), out = { ok: [], unk: [], types: {} };
     state.data.cities.forEach(function (c) {
       c.shops.forEach(function (s) {
         // not on the wheel: no position, may have closed, or the comments so far lean negative
         if (s.x == null || isLow(s) || s.note || s.neg > s.pos) return;
-        var k = wkind(s);
-        if (wz.meal.kinds.indexOf(k) < 0 || wz.off[k]) return;
+        var k = s.t;
+        if (wz.meal.kinds.indexOf(k) < 0) return;
         var d = dist(state.anchor, [s.x, s.y]);
         if (d > range) return;
-        var tr = travel(d), hi = hoursAt(s, new Date(base.t.getTime() + (base.now ? tr.min * 60000 : 0))), need = k === '火鍋燒肉' ? 60 : 40;
+        var tr = travel(d), hi = hoursAt(s, new Date(base.t.getTime() + (base.now ? tr.min * 60000 : 0))), need = SLOW.indexOf(k) >= 0 ? 60 : 40;
         var o = { s: s, c: c.key, d: d, tr: tr, hi: hi, k: k };
-        if (!hi) out.unk.push(o);
-        else if ((hi.open && hi.left >= need) || (!hi.open && hi.wait != null && hi.wait <= 20 && hi.span >= need)) out.ok.push(o);
+        var yes = hi && ((hi.open && hi.left >= need) || (!hi.open && hi.wait != null && hi.wait <= 20 && hi.span >= need));
+        if (!yes && (hi || (wz.meal.guess || wz.meal.kinds).indexOf(k) < 0)) return;
+        out.types[k] = (out.types[k] || 0) + 1;   // counted even when tapped away, so its chip stays
+        if (!wz.off[k]) (yes ? out.ok : out.unk).push(o);
         else out.closed++;
       });
     });
@@ -552,55 +561,99 @@ var rb = $('rates'); rb.textContent = '';
     });
     for (var b = 0; b < 16; b++) g.appendChild(svg('circle', { cx: (99 * Math.cos(b * 22.5 * rad)).toFixed(2), cy: (99 * Math.sin(b * 22.5 * rad)).toFixed(2), r: 1.6, class: 'wz-bulb' }));
   }
-  // Up to eight shops go on the wheel; better-rated and closer ones are a little more likely to be drawn.
-  function wzFill() {
-    var p = wzPool(wz.range), cand = p.ok.concat(wz.unk ? p.unk : []).filter(function (o) { return !wz.used[o.s.id]; });
-    if (!cand.length && Object.keys(wz.used).length) { wz.used = {}; cand = p.ok.concat(wz.unk ? p.unk : []); }
-    var picked = [];
-    cand.forEach(function (o) { var v = stars(o.s); o.w = (v != null ? Math.max(0.5, v - 2) : o.s.pos > o.s.neg ? 2 : 1.4) * (1 + 1 / (1 + o.d / 800)) * (o.hi ? 1.5 : 1); });
-    while (picked.length < SLICES && cand.length) {
+  function wzCand() {
+    var p = wz.pool = wzPool(wz.range), all = p.ok.concat(wz.unk ? p.unk : []), left = all.filter(function (o) { return !wz.no[o.s.id]; });
+    if (all.length && !left.length) { wz.no = {}; left = all; }
+    return left;
+  }
+  // Better-rated and closer shops are a little more likely to be drawn, and no kind of food crowds out the others.
+  function wzDraw(from, n) {
+    var cand = from.slice(), by = {}, out = [];
+    cand.forEach(function (o) { by[o.k] = (by[o.k] || 0) + 1; });
+    cand.forEach(function (o) { var v = stars(o.s); o.w = (v != null ? Math.max(0.5, v - 2) : o.s.pos > o.s.neg ? 2 : 1.4) * (1 + 1 / (1 + o.d / 800)) * (o.hi ? 1.5 : 1) / Math.sqrt(by[o.k]); });
+    while (out.length < n && cand.length) {
       var tot = cand.reduce(function (a, o) { return a + o.w; }, 0), x = Math.random() * tot, i = 0;
       while (i < cand.length - 1 && (x -= cand[i].w) > 0) i++;
-      picked.push(cand.splice(i, 1)[0]);
+      out.push(cand.splice(i, 1)[0]);
     }
-    wz.slices = picked; wz.pool = p;
+    return out;
+  }
+  function wzFill() {
+    var all = wzCand(), fresh = all.filter(function (o) { return !wz.seen[o.s.id]; }), picked = wzDraw(fresh, SLICES);
+    if (picked.length < Math.min(SLICES, all.length)) {   // every shop has had its turn: start over
+      wz.seen = {}; picked = picked.concat(wzDraw(all.filter(function (o) { return picked.indexOf(o) < 0; }), SLICES - picked.length));
+    }
+    wz.slices = picked;
+    $('wzSwap').hidden = all.length <= picked.length;
     drawWheel();
+  }
+  function wzSwap() {
+    if (wz.busy) return;
+    wz.slices.forEach(function (o) { wz.seen[o.s.id] = 1; });
+    wzFill();
+    var st = $('wzSvg').parentNode; st.classList.remove('swap'); st.getBoundingClientRect(); st.classList.add('swap');
+  }
+  // Turned down: only that slice changes, the rest of the wheel stays as it was.
+  function wzAgain() {
+    var at = wz.slices.indexOf(wz.pick), on = {}; wz.no[wz.pick.s.id] = 1;
+    wz.slices.forEach(function (o) { on[o.s.id] = 1; });
+    var next = wzDraw(wzCand().filter(function (o) { return !on[o.s.id]; }), 1)[0];
+    if (next) wz.slices[at] = next; else wz.slices.splice(at, 1);
+    if (wz.slices.length) drawWheel(); else { wz.no = {}; wzFill(); }
+    wzSpin();
   }
   function wzRender() {
     var base = wzWhen();
     var mb = $('wzMeals'); mb.textContent = '';
     MEALS.forEach(function (m) {
-      mb.appendChild(h('button', { type: 'button', 'aria-pressed': m === wz.meal ? 'true' : 'false', on: { click: function () { wz.meal = m; wz.off = {}; wz.auto = true; wz.used = {}; wzAuto(); wzRender(); } } }, [m.name, m === currentMeal() ? h('small', { text: '現在' }) : null]));
+      mb.appendChild(h('button', { type: 'button', 'aria-pressed': m === wz.meal ? 'true' : 'false', on: { click: function () { wz.meal = m; wz.off = {}; wz.auto = true; wz.seen = {}; wz.no = {}; wzAuto(); wzRender(); } } }, [m.name, m === currentMeal() ? h('small', { text: '現在' }) : null]));
     });
-    var kb = $('wzKinds'); kb.textContent = '';
-    wz.meal.kinds.forEach(function (k) {
-      var hold = null, held = false;
-      function stop() { clearTimeout(hold); }
-      kb.appendChild(h('button', { type: 'button', 'aria-pressed': wz.off[k] ? 'false' : 'true', class: wz.off[k] ? 'off' : null, on: {
-        click: function () { if (held) { held = false; return; } if (wz.off[k]) delete wz.off[k]; else wz.off[k] = 1; wz.used = {}; wzRender(); },
-        // press and hold: only this kind
-        pointerdown: function () { held = false; stop(); hold = setTimeout(function () { held = true; wz.off = {}; wz.meal.kinds.forEach(function (x) { if (x !== k) wz.off[x] = 1; }); wz.used = {}; wzRender(); }, 480); },
-        pointerup: stop, pointerleave: stop, pointercancel: stop, contextmenu: function (e) { e.preventDefault(); }
-      } }, [KIND_LABEL[k] || k]));
-    });
+    var on = mb.querySelector('[aria-pressed="true"]');   // keep the chosen meal in sight on narrow screens
+    if (on) mb.scrollLeft = Math.max(0, on.offsetLeft - mb.offsetLeft - mb.clientWidth + on.offsetWidth + 24);
     $('wzAll').hidden = !Object.keys(wz.off).length;
     var rb = $('wzRange'); rb.textContent = '';
     RANGES.forEach(function (r) {
-      rb.appendChild(h('button', { type: 'button', 'aria-pressed': r[0] === wz.range ? 'true' : 'false', on: { click: function () { wz.range = r[0]; wz.auto = false; wz.used = {}; wzRender(); } } }, [r[1]]));
+      rb.appendChild(h('button', { type: 'button', 'aria-pressed': r[0] === wz.range ? 'true' : 'false', on: { click: function () { wz.range = r[0]; wz.auto = false; wz.seen = {}; wzRender(); } } }, [r[1]]));
     });
     wzFill();
+    wzChips();
     var p = wz.pool, km = (wz.range / 1000) + ' 公里內', place = state.anchorLabel === GPS_LABEL ? '你附近 ' : '「' + state.anchorLabel + '」';
-    var allOff = wz.meal.kinds.every(function (k) { return wz.off[k]; }), txt;
+    var allOff = Object.keys(p.types).length && Object.keys(p.types).every(function (k) { return wz.off[k]; }), txt;
     if (allOff) txt = '每一種都點掉了，留一種想吃的吧。';
     else if (p.ok.length) txt = place + km + (base.now ? '，現在去來得及吃的有 ' : '，' + base.label + ' 會開著的有 ') + p.ok.length + ' 家。';
-    else txt = place + km + '沒有確認' + (base.now ? '現在有開' : base.label + ' 有開') + '的店。' + (p.unk.length && !wz.unk ? '可以放寬距離，或勾選下面那一項。' : wz.range < 10000 ? '可以放寬距離試試。' : '');
+    else txt = place + km + '沒有確認' + (base.now ? '現在有開' : base.label + ' 有開') + '的店' + (p.unk.length && wz.unk ? '，轉盤上這些要先查營業時間。' : p.unk.length ? '。可以放寬距離，或勾選下面那一項。' : wz.range < 10000 ? '。可以放寬距離試試。' : '。');
     $('wzStatus').textContent = txt;
     $('wzUnkRow').hidden = !p.unk.length;
     $('wzUnk').checked = wz.unk;
     $('wzUnkText').textContent = '也加入 ' + p.unk.length + ' 家沒有營業時間資料的店（轉到請先查一下）';
-    $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzStatus').hidden = false;
+    $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzLine').hidden = false;
     $('wzGo').disabled = $('wzHub').disabled = !wz.slices.length;
     $('wzGo').textContent = '轉一下';
+  }
+  // Only types with a shop in range get a chip. Folded, they take two rows; 更多 opens the full list.
+  function wzChips() {
+    var kb = $('wzKinds'), types = wz.pool.types, list = TYPES.filter(function (t) { return types[t]; });
+    kb.textContent = ''; $('wzLab').hidden = !list.length;
+    var btns = list.map(function (k) {
+      var hold = null, held = false;
+      function stop() { clearTimeout(hold); }
+      return kb.appendChild(h('button', { type: 'button', 'aria-pressed': wz.off[k] ? 'false' : 'true', class: wz.off[k] ? 'off' : null, on: {
+        click: function () { if (held) { held = false; return; } if (wz.off[k]) delete wz.off[k]; else wz.off[k] = 1; wz.seen = {}; wzRender(); },
+        // press and hold: only this kind
+        pointerdown: function () { held = false; stop(); hold = setTimeout(function () { held = true; wz.off = {}; TYPES.forEach(function (x) { if (x !== k) wz.off[x] = 1; }); wz.seen = {}; wzRender(); }, 480); },
+        pointerup: stop, pointerleave: stop, pointercancel: stop, contextmenu: function (e) { e.preventDefault(); }
+      } }, [k]));
+    });
+    if (btns.length < 2) return;
+    var more = kb.appendChild(h('button', { type: 'button', class: 'more', 'aria-expanded': wz.more ? 'true' : 'false', on: { click: function () { wz.more = !wz.more; wzChips(); } } }, [wz.more ? '收起' : '更多']));
+    var tall = btns[0].offsetHeight, hid = 0;
+    function fits(el) { return el.offsetTop - kb.offsetTop < tall * 1.8; }   // in the first two rows (the sheet itself moves as it shrinks)
+    if (fits(btns[btns.length - 1])) { more.remove(); return; }
+    if (wz.more) return;
+    // The first to fold are the types with the fewest shops; the ones you singled out (tapped away, or the only ones left) stay.
+    var offN = list.filter(function (t) { return wz.off[t]; }).length, few = offN * 2 <= list.length;
+    var order = list.map(function (t, i) { return { i: i, r: types[t] + (!!wz.off[t] === few && offN ? 1e6 : 0) }; }).sort(function (x, y) { return x.r - y.r; });
+    while (hid < order.length - 1 && !fits(more)) { btns[order[hid].i].hidden = true; hid++; more.textContent = '更多 ' + hid + ' 種'; }
   }
   // Start with walking distance; widen only when fewer than three shops are confirmed open there.
   function wzAuto() {
@@ -609,15 +662,16 @@ var rb = $('rates'); rb.textContent = '';
     for (var i = 0; i < RANGES.length; i++) { if (wzPool(RANGES[i][0]).ok.length >= 3) { wz.range = RANGES[i][0]; break; } }
   }
   function wzOpen() {
-    wz.meal = currentMeal(); wz.off = {}; wz.auto = true; wz.used = {}; wz.busy = false; $('wzBox').classList.remove('busy');
+    wz.meal = currentMeal(); wz.off = {}; wz.more = false; wz.auto = true; wz.seen = {}; wz.no = {}; wz.busy = false; $('wzBox').classList.remove('busy');
+    $('wheel').hidden = false;   // shown first: the chips are folded by measuring them
     wzAuto(); wzRender();
-    $('wheel').hidden = false; $('wzGo').focus();
+    $('wzGo').focus({ preventScroll: true });
   }
   function wzClose() { $('wheel').hidden = true; $('wheelBtn').focus(); }
   function wzSpin() {
     var n = wz.slices.length;
     if (wz.busy || !n) return;
-    wz.busy = true; wz.spun = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzStatus').hidden = false;
+    wz.busy = true; wz.spun = true; $('wzBox').classList.add('busy'); $('wzResult').hidden = true; $('wzGo').hidden = false; $('wzLine').hidden = false;
     $('wzGo').disabled = $('wzHub').disabled = true; $('wzGo').textContent = '轉轉轉…';
     var i = Math.floor(Math.random() * n), step = 360 / n, mid = (i + 0.5) * step + (Math.random() - 0.5) * step * 0.6;
     var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -632,7 +686,7 @@ var rb = $('rates'); rb.textContent = '';
     wz.pick = o;
     var s = o.s, v = stars(s), box = $('wzResult'), base = wzWhen(); box.textContent = '';
     var city = CITIES.filter(function (c) { return c.key === o.c; })[0];
-    var line = [s.dish || (KIND_LABEL[o.k] || o.k), (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d), o.tr.how + '約 ' + o.tr.min + ' 分'].join('・');
+    var line = [s.dish || (o.k === '其他餐廳' ? '餐廳' : o.k), (s.p === 'approx' ? '約 ' : '') + fmtDist(o.d), o.tr.how + '約 ' + o.tr.min + ' 分'].join('・');
     var hours;
     if (!o.hi) hours = h('p', { class: 'wz-hours warn', text: '沒有這家的營業時間資料，出發前請先查 Google 地圖。' });
     else if (o.hi.open) hours = h('p', { class: 'wz-hours', text: (base.now ? '到的時候有開' : base.label + ' 有開') + '，營業到 ' + o.hi.close + '。' });
@@ -651,10 +705,10 @@ var rb = $('rates'); rb.textContent = '';
     if (o.hi) box.appendChild(h('p', { class: 'wz-src', text: '營業時間來自 ' + hoursSource(s) + '，可能已變動。' }));
     box.appendChild(h('div', { class: 'wz-acts' }, [
       h('button', { type: 'button', class: 'primary', text: '好，看這家', on: { click: function () { wzClose(); if (o.c !== state.city.key) setCity(o.c, true); openDetail(s.id, true); } } }),
-      h('button', { type: 'button', class: 'ghost', text: '再轉一次', on: { click: function () { wz.used[s.id] = 1; wzFill(); wzSpin(); } } }),
+      h('button', { type: 'button', class: 'ghost', text: '再轉一次', on: { click: wzAgain } }),
       h('a', { class: 'ghost', href: 'https://www.google.com/maps/search/?api=1&query=' + q, target: '_blank', rel: 'noopener', text: 'Google 地圖' })
     ]));
-    box.hidden = false; $('wzGo').hidden = true; $('wzStatus').hidden = true;
+    box.hidden = false; $('wzGo').hidden = true; $('wzLine').hidden = true;
     $('wzGo').disabled = $('wzHub').disabled = false;
     if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* not allowed */ } }
     if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
@@ -732,7 +786,7 @@ var rb = $('rates'); rb.textContent = '';
       h('li', { text: '留言者有自稱在地人或常客時，會標上「自稱在地人」；沒有標的只代表報導沒有提到。' }),
       h('li', { text: '引言是摘錄，可能和原文略有出入，請點出處看報導。' }),
       h('li', { text: '多數討論在 2015 到 2026 年之間，店家可能已經搬遷或歇業。' }),
-      h('li', { text: '「今天吃什麼」轉盤只會轉到查得到營業時間、而且你到的時候還開著至少 40 分鐘的店（火鍋燒肉算 60 分鐘）。目前 ' + withHours + ' 家有營業時間，來自 OpenStreetMap 與少數網友文章，可能已變動；其他店要勾選才會加入轉盤。' }),
+      h('li', { text: '「今天吃什麼」轉盤只會轉到查得到營業時間、而且你到的時候還開著至少 40 分鐘的店（火鍋、燒肉、牛排和吃到飽算 60 分鐘）。目前 ' + withHours + ' 家有營業時間，來自 OpenStreetMap 與少數網友文章，可能已變動；其他店要勾選才會加入轉盤。' }),
       h('li', { text: '店家位置是用店名比對 Overture Maps 與 OpenStreetMap 的公開資料；只知道在哪個市場或夜市的，標為大概位置；對不到的只列在清單。' })
     ]));
   }
@@ -774,8 +828,9 @@ var rb = $('rates'); rb.textContent = '';
     $('wheelClose').addEventListener('click', function () { if (!wz.busy) wzClose(); });
     $('wheel').addEventListener('click', function (e) { if (e.target === $('wheel') && !wz.busy) wzClose(); });
     $('wzGo').addEventListener('click', wzSpin); $('wzHub').addEventListener('click', wzSpin);
-    $('wzAll').addEventListener('click', function () { wz.off = {}; wz.used = {}; wzRender(); });
-    $('wzUnk').addEventListener('change', function () { wz.unk = $('wzUnk').checked; wz.used = {}; wzRender(); });
+    $('wzAll').addEventListener('click', function () { wz.off = {}; wz.seen = {}; wzRender(); });
+    $('wzSwap').addEventListener('click', wzSwap);
+    $('wzUnk').addEventListener('change', function () { wz.unk = $('wzUnk').checked; wz.seen = {}; try { localStorage.setItem('meishi-unk', wz.unk ? '1' : '0'); } catch (e) { /* private mode */ } wzRender(); });
     renderInstall(); installTip();
     window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvt = e; renderInstall(); });
     window.addEventListener('appinstalled', function () { installEvt = null; renderInstall(); var t = $('installTip'); if (t) t.remove(); });

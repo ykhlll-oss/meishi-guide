@@ -207,7 +207,7 @@ body.sheet-big .mapctl, body.sheet-big .maplibregl-ctrl-top-right, body.sheet-bi
 .wz-lab { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 -4px; font-size: 12px; color: var(--muted); min-height: 22px; }
 .seg.wide { display: grid; grid-template-columns: repeat(3, 1fr); }
 .seg.wide button { padding: 6px 4px; }
-.wz-stage { position: relative; width: min(74vw, 300px, 36vh); aspect-ratio: 1; margin: 12px auto 2px; }
+.wz-stage { position: relative; width: min(76vw, 310px, 38vh); aspect-ratio: 1; margin: 12px auto 2px; }
 #wzSvg { width: 100%; height: 100%; display: block; transition: transform 4.2s cubic-bezier(.12, .72, .08, 1); filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .22)); }
 .wz-rim { fill: var(--ink); }
 .wz-bulb { fill: var(--local); }
@@ -222,7 +222,14 @@ body.sheet-big .mapctl, body.sheet-big .maplibregl-ctrl-top-right, body.sheet-bi
 .wz-pointer::after { content: ""; position: absolute; left: -6px; top: -20px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 12px solid var(--local); }
 #wzHub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 27%; aspect-ratio: 1; border-radius: 50%; border: 4px solid var(--surface); background: var(--ink); color: var(--bg); font-family: var(--font-display); font-size: 22px; font-weight: 900; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); padding: 0; }
 #wzHub:disabled { opacity: 1; }
+.wz-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 8px; }
+.wz-line[hidden], .wz-lab[hidden] { display: none; }
 .wz-status { margin: 0; text-align: center; font-size: 13px; color: var(--muted); min-height: 20px; }
+#wzSwap { flex: none; font-weight: 700; padding: 2px 4px; }
+#wzKinds .more { background: none; border-color: transparent; color: var(--accent); font-weight: 700; padding-left: 6px; padding-right: 6px; }
+.wz-stage.swap { animation: wz-swap .34s ease-out; }
+@keyframes wz-swap { from { opacity: .25; transform: scale(.93); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .wz-stage.swap { animation: none; } }
 .primary.big { width: 100%; padding: 12px; font-size: 17px; font-weight: 700; background: var(--accent); color: var(--accent-ink); letter-spacing: .1em; margin: 0; }
 .primary.big:disabled { opacity: .5; }
 .wz-unk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); }
