@@ -445,7 +445,7 @@ var rb = $('rates'); rb.textContent = '';
   function hoursSource(s) { // osm, tnYYYY / tyYYYY (city tourism office, year of the record), nYYYY|medium (article), YYYY (netizen post)
     var m = /^(tn|ty|n)?(\d{4})(?:\|(.+))?$/.exec(s.hs || '');
     if (!m) return 'OpenStreetMap';
-    if (m[1] === 'n') return m[3] + ' ' + m[2] + ' 年的報導';
+    if (m[1] === 'n') return m[3] + ' ' + m[2] + ' 年的文章';
     if (m[1]) return (m[1] === 'tn' ? '臺南市' : '桃園市') + '觀光旅遊局 ' + m[2] + ' 年更新的開放資料';
     return m[2] + ' 年的網友文章';
   }
