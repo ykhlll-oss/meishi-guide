@@ -442,7 +442,13 @@ var rb = $('rates'); rb.textContent = '';
     for (i = 0; i < t.length; i++) { iv = t[i]; if (iv[0] > m) return { open: false, wait: iv[0] - m, opens: hhmm(iv[0]), span: iv[1] - iv[0], close: hhmm(iv[1]) }; }
     return { open: false };
   }
-  function hoursSource(s) { return s.hs === 'osm' ? 'OpenStreetMap' : s.hs === 'gov' ? '觀光署開放資料' : s.hs + ' 年的網友文章'; }
+  function hoursSource(s) { // osm, tnYYYY / tyYYYY (city tourism office, year of the record), nYYYY|medium (article), YYYY (netizen post)
+    var m = /^(tn|ty|n)?(\d{4})(?:\|(.+))?$/.exec(s.hs || '');
+    if (!m) return 'OpenStreetMap';
+    if (m[1] === 'n') return m[3] + ' ' + m[2] + ' 年的報導';
+    if (m[1]) return (m[1] === 'tn' ? '臺南市' : '桃園市') + '觀光旅遊局 ' + m[2] + ' 年更新的開放資料';
+    return m[2] + ' 年的網友文章';
+  }
   function todayHours(s) {
     var t = s.h[(new Date().getDay() + 6) % 7];
     return t.length ? t.map(function (iv) { return hhmm(iv[0]) + ' 到 ' + hhmm(iv[1]); }).join('、') : '公休';
@@ -655,11 +661,12 @@ var rb = $('rates'); rb.textContent = '';
     var order = list.map(function (t, i) { return { i: i, r: types[t] + (!!wz.off[t] === few && offN ? 1e6 : 0) }; }).sort(function (x, y) { return x.r - y.r; });
     while (hid < order.length - 1 && !fits(more)) { btns[order[hid].i].hidden = true; hid++; more.textContent = '更多 ' + hid + ' 種'; }
   }
-  // Start with walking distance; widen only when fewer than three shops are confirmed open there.
+  // Pick the distance the wheel starts with.
   function wzAuto() {
     if (!wz.auto) return;
-    wz.range = RANGES[1][0];
-    for (var i = 0; i < RANGES.length; i++) { if (wzPool(RANGES[i][0]).ok.length >= 3) { wz.range = RANGES[i][0]; break; } }
+    // walking distance only when it gives a real choice; otherwise ride, and go far only when even that finds hardly anything
+    var n = RANGES.map(function (r) { return wzPool(r[0]).ok.length; });
+    wz.range = RANGES[n[0] >= 8 || (n[0] >= 3 && n[1] === n[0]) ? 0 : n[1] >= 3 || n[2] < 3 ? 1 : 2][0];
   }
   function wzOpen() {
     wz.meal = currentMeal(); wz.off = {}; wz.more = false; wz.auto = true; wz.seen = {}; wz.no = {}; wz.busy = false; $('wzBox').classList.remove('busy');
@@ -786,7 +793,7 @@ var rb = $('rates'); rb.textContent = '';
       h('li', { text: '留言者有自稱在地人或常客時，會標上「自稱在地人」；沒有標的只代表報導沒有提到。' }),
       h('li', { text: '引言是摘錄，可能和原文略有出入，請點出處看報導。' }),
       h('li', { text: '多數討論在 2015 到 2026 年之間，店家可能已經搬遷或歇業。' }),
-      h('li', { text: '「今天吃什麼」轉盤只會轉到查得到營業時間、而且你到的時候還開著至少 40 分鐘的店（火鍋、燒肉、牛排和吃到飽算 60 分鐘）。目前 ' + withHours + ' 家有營業時間，來自 OpenStreetMap 與少數網友文章，可能已變動；其他店要勾選才會加入轉盤。' }),
+      h('li', { text: '「今天吃什麼」轉盤只會轉到查得到營業時間、而且你到的時候還開著至少 40 分鐘的店（火鍋、燒肉、牛排和吃到飽算 60 分鐘）。目前 ' + withHours + ' 家有營業時間，來自 OpenStreetMap、臺南市與桃園市觀光旅遊局的開放資料、近年報導和少數網友文章，可能已變動；其他店要勾選才會加入轉盤。' }),
       h('li', { text: '店家位置是用店名比對 Overture Maps 與 OpenStreetMap 的公開資料；只知道在哪個市場或夜市的，標為大概位置；對不到的只列在清單。' })
     ]));
   }
