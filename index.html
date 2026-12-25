@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-site="1">
+<html lang="zh-Hant" data-site="1" data-v="7b8ef11a9633">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=7b8ef11a9633">
 </head>
 <body>
 <div id="app">
@@ -26,7 +26,8 @@
     <div class="brand">
       <h1>美食指南</h1>
       <p class="tag">在地人點名的店</p>
-      <button id="aboutBtn" class="ghost" type="button" aria-haspopup="dialog">資料說明</button>
+      <button id="wheelBtn" class="spinbtn" type="button" aria-haspopup="dialog">今天吃什麼</button>
+      <button id="aboutBtn" class="ghost" type="button" aria-haspopup="dialog">說明</button>
     </div>
     <nav id="cities" class="chips" aria-label="城市"></nav>
   </header>
@@ -68,14 +69,37 @@
 
 <div id="about" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
   <div class="modalbox">
+    <div id="installBox" class="install" hidden></div>
     <h2 id="aboutTitle">這些資料怎麼來的</h2>
     <div id="aboutBody"></div>
     <button id="aboutClose" type="button" class="primary">知道了</button>
   </div>
 </div>
 
+<div id="wheel" class="modal wheelmodal" hidden role="dialog" aria-modal="true" aria-labelledby="wheelTitle">
+  <div id="wzBox" class="modalbox wz">
+    <div class="wz-head">
+      <h2 id="wheelTitle">今天吃什麼</h2>
+      <button id="wheelClose" type="button" class="ghost">關閉</button>
+    </div>
+    <div id="wzMeals" class="chips small" role="group" aria-label="哪一餐"></div>
+    <div class="wz-lab"><span>不想吃的點掉，長按是只吃那一種</span><button id="wzAll" class="link" type="button" hidden>全部都可以</button></div>
+    <div id="wzKinds" class="chips small wrap" role="group" aria-label="種類"></div>
+    <div id="wzRange" class="seg wide" role="group" aria-label="距離"></div>
+    <div class="wz-stage">
+      <div class="wz-pointer" aria-hidden="true"></div>
+      <svg id="wzSvg" viewBox="-104 -104 208 208" role="img" aria-label="轉盤"></svg>
+      <button id="wzHub" type="button" aria-label="轉轉盤">轉</button>
+    </div>
+    <p id="wzStatus" class="wz-status" role="status"></p>
+    <div id="wzResult" class="wz-result" hidden aria-live="polite"></div>
+    <button id="wzGo" type="button" class="primary big">轉一下</button>
+    <label id="wzUnkRow" class="wz-unk" hidden><input id="wzUnk" type="checkbox"><span id="wzUnkText"></span></label>
+  </div>
+</div>
+
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=7b8ef11a9633"></script>
 </body>
 </html>

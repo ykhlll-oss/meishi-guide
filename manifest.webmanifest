@@ -3,6 +3,14 @@
  "short_name": "美食指南",
  "description": "在地人點名的店，打開就看附近。",
  "lang": "zh-Hant",
+ "id": "./",
+ "start_url": "./",
+ "scope": "./",
+ "categories": [
+  "food",
+  "travel",
+  "navigation"
+ ],
  "display": "standalone",
  "background_color": "#f7f8f5",
  "theme_color": "#ffffff",
